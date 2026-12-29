@@ -1,0 +1,30 @@
+figures:
+  - id: Figure_Demo
+    claim: All three synthetic methods exceed the 50% reference baseline, with Method C highest.
+    evidence_type: comparison
+    chart_type: interval
+    panels: 1
+    builder: builtin:interval
+    data: data/demo.csv
+    data_mode: file
+    section: "3.2"
+    placement: body
+    first_reference: "Section 3.2"
+    outputs: [pdf, png, svg]
+    status: final
+    caption_status: verified
+    caption: >-
+      Synthetic benchmark comparison across three methods (Methods A, B, and C).
+      Points show synthetic estimates (54.10%, 58.50%, 64.20%) and horizontal bars
+      show illustrative uncertainty intervals from data/demo.csv; vertical dashed line
+      marks the 50% reference baseline.
+    notes: Purely synthetic demo data for reproducible build and QA verification.
+    params:
+      baseline: 50.0
+      baseline_label: "baseline = 50%"
+      xlabel: "Score (%)"
+      value_format: "{est:.2f}%"
+      sort_by: estimate_desc
+      ci_note: "Illustrative interval (synthetic)"
+      note_loc: "lower right"
+      height_mm: 58.0

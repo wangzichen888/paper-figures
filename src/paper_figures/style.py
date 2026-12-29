@@ -1,0 +1,951 @@
+"""Shared Matplotlib style, 3 publication themes, width-aware typography, and safe export."""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+import hashlib
+import json
+import math
+from pathlib import Path
+from typing import Any, Iterable, Iterator
+import warnings
+
+import matplotlib as mpl
+import matplotlib.pyplot as plt
+from matplotlib import font_manager
+from matplotlib.ft2font import FT2Font
+
+WIDTH_FULL_MM = 146.4  # Standard A4 manuscript text width
+WIDTH_HALF_MM = 71.0   # Single-column / half width
+MM = 1.0 / 25.4
+
+# Okabe-Ito derived palette extended to 8 distinct colorblind-friendly series hues.
+PALETTE = {
+    "blue": "#0B5D8A",
+    "orange": "#C85A17",
+    "green": "#00896B",
+    "purple": "#9E5A8B",
+    "sky": "#4393C3",
+    "yellow": "#D49A1A",
+    "teal": "#00757A",
+    "brown": "#7C5147",
+    "grey": "#667085",
+    "muted": "#8A98A6",
+    "light": "#E6EBF0",
+    "ink": "#1F2933",
+    "red": "#B2182B",
+}
+
+SERIES_COLORS = [
+    PALETTE["blue"],
+    PALETTE["orange"],
+    PALETTE["green"],
+    PALETTE["purple"],
+    PALETTE["sky"],
+    PALETTE["yellow"],
+    PALETTE["teal"],
+    PALETTE["brown"],
+]
+
+MARKERS = ["o", "s", "^", "D", "v", "P", "X", "*"]
+LINESTYLES = ["-", "--", "-.", ":", (0, (5, 2, 1, 2)), (0, (3, 1.5))]
+
+# Regular + bold capable CJK fonts first (NEVER include DejaVu Serif here).
+CJK_FONTS = [
+    "Noto Serif CJK SC",
+    "Source Han Serif SC",
+    "Microsoft YaHei",
+    "STSong",
+    "SimSun",
+    "Noto Sans CJK SC",
+    "Songti SC",
+    "PingFang SC",
+    "Hiragino Sans GB",
+    "Heiti SC",
+]
+
+CJK_SANS_FONTS = [
+    "Microsoft YaHei",
+    "Noto Sans CJK SC",
+    "PingFang SC",
+    "SimHei",
+    "STSong",
+    "SimSun",
+    "Heiti SC",
+]
+
+LATIN_FONTS = [
+    "Times New Roman",
+    "Georgia",
+    "DejaVu Serif",
+    "Liberation Serif",
+]
+
+LATIN_SANS_FONTS = [
+    "Arial",
+    "DejaVu Sans",
+    "Liberation Sans",
+    "Segoe UI",
+]
+
+# Three cohesive, self-implemented scientific themes (VIS-04).
+THEMES: dict[str, dict[str, Any]] = {
+    "journal": {
+        "family": "serif",
+        "font_latin": "Times New Roman",
+        "font_cjk": "Microsoft YaHei",
+        "primary": "#0B5D8A",
+        "accent": "#C85A17",
+        "muted": "#7A8A99",
+        "reference": "#6B7280",
+        "grid": "#E5E9F0",
+        "grid_ls": "-",
+        "grid_alpha": 0.9,
+        "axis": "#4B5563",
+        "ink": "#1F2933",
+        "cmap": "Blues",
+        "series": ["#0B5D8A", "#C85A17", "#00896B", "#9E5A8B", "#4393C3", "#D49A1A", "#00757A", "#7C5147"],
+        "linestyles": ["-", "--", "-.", ":", (0, (5, 2)), (0, (3, 1.5, 1, 1.5))],
+        "markers": ["o", "s", "^", "D", "v", "P", "X", "*"],
+        "lw_main": 1.8,
+        "lw_secondary": 1.35,
+        "lw_ref": 0.9,
+        "lw_axis": 0.65,
+        "spine_color": "#52606D",
+        "highlight_bg": "#EDF5FA",
+        "flow_fills": {
+            "input": "#F1F5F9",
+            "process": "#EBF3F8",
+            "branch": "#F8FAFC",
+            "output": "#E8F4F0",
+        },
+        "flow_edges": {
+            "input": "#64748B",
+            "process": "#0B5D8A",
+            "branch": "#475569",
+            "output": "#00896B",
+        },
+    },
+    "engineering": {
+        "family": "sans-serif",
+        "font_latin": "Arial",
+        "font_cjk": "Microsoft YaHei",
+        "primary": "#111827",
+        "accent": "#374151",
+        "muted": "#6B7280",
+        "reference": "#4B5563",
+        "grid": "#D1D5DB",
+        "grid_ls": ":",
+        "grid_alpha": 0.85,
+        "axis": "#1F2937",
+        "ink": "#111827",
+        "cmap": "Greys",
+        "series": ["#111827", "#52525B", "#0F4C81", "#71717A", "#334155", "#6B7280", "#1E293B", "#94A3B8"],
+        "linestyles": ["-", "--", "-.", ":", (0, (6, 2)), (0, (3, 1, 1, 1))],
+        "markers": ["o", "s", "^", "D", "v", "P", "X", "*"],
+        "lw_main": 1.8,
+        "lw_secondary": 1.4,
+        "lw_ref": 0.95,
+        "lw_axis": 0.75,
+        "spine_color": "#1F2937",
+        "highlight_bg": "#F3F4F6",
+        "flow_fills": {
+            "input": "#F9FAFB",
+            "process": "#F3F4F6",
+            "branch": "#FFFFFF",
+            "output": "#E5E7EB",
+        },
+        "flow_edges": {
+            "input": "#374151",
+            "process": "#111827",
+            "branch": "#4B5563",
+            "output": "#111827",
+        },
+    },
+    "competition": {
+        "family": "sans-serif",
+        "font_latin": "Arial",
+        "font_cjk": "Microsoft YaHei",
+        "primary": "#0072B2",
+        "accent": "#D55E00",
+        "muted": "#7B8A97",
+        "reference": "#5A6B7A",
+        "grid": "#E6ECEF",
+        "grid_ls": "-",
+        "grid_alpha": 0.9,
+        "axis": "#374151",
+        "ink": "#1B2430",
+        "cmap": "Blues",
+        "series": ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#56B4E9", "#E69F00", "#008080", "#8C564B"],
+        "linestyles": ["-", "--", "-.", ":", (0, (5, 2)), (0, (2, 1.5))],
+        "markers": ["o", "s", "^", "D", "v", "P", "X", "*"],
+        "lw_main": 2.0,
+        "lw_secondary": 1.45,
+        "lw_ref": 0.95,
+        "lw_axis": 0.7,
+        "spine_color": "#4A5568",
+        "highlight_bg": "#FEF3EA",
+        "flow_fills": {
+            "input": "#F0F4F8",
+            "process": "#E6F2F9",
+            "branch": "#F8FAFC",
+            "output": "#FDF0E7",
+        },
+        "flow_edges": {
+            "input": "#5A6B7A",
+            "process": "#0072B2",
+            "branch": "#64748B",
+            "output": "#D55E00",
+        },
+    },
+}
+
+VALID_THEMES = frozenset(THEMES)
+VALID_FONT_WEIGHTS = frozenset({
+    "normal", "regular", "book", "medium", "semibold", "demibold",
+    "bold", "heavy", "black", "light", "ultralight", "extrabold",
+})
+
+_ACTIVE_STYLES: list["FigureStyle"] = []
+
+
+@dataclass
+class FigureStyle:
+    width_full_mm: float = WIDTH_FULL_MM
+    width_half_mm: float = WIDTH_HALF_MM
+    font_latin: str = "Times New Roman"
+    font_cjk: str = "Microsoft YaHei"
+    font_path: str | None = None
+    font_weight: str = "normal"
+    base_size: float = 8.0
+    lang: str = "en"
+    theme: str = "journal"
+    palette: dict[str, str] = field(default_factory=lambda: dict(PALETTE))
+    svg: bool = False
+    grid_color: str = "#E5E9F0"
+    source: str = "builtin-default"
+    profile_name: str = "builtin-default"
+    profile_sha256: str = ""
+
+
+def get_theme_spec(theme: str | None = None) -> dict[str, Any]:
+    name = (theme or current_style().theme or "journal").strip().lower()
+    if name not in THEMES:
+        raise ValueError(f"unknown theme {name!r}; choose from {sorted(VALID_THEMES)}")
+    return THEMES[name]
+
+
+def layout_metrics(width_mm: float | None = None) -> dict[str, Any]:
+    """Width-aware typography & sizing guaranteeing all readable text >= 6.2 pt even at 71 mm."""
+    w = WIDTH_FULL_MM if width_mm is None else float(width_mm)
+    narrow = w < 95.0
+    if narrow:
+        return {
+            "narrow": True,
+            "title": 7.9,
+            "label": 7.0,
+            "tick": 6.4,
+            "value": 6.4,
+            "note": 6.2,
+            "legend": 6.3,
+            "panel": 8.2,
+            "cell_primary": 7.4,
+            "cell_secondary": 6.2,
+            "ref_label": 6.2,
+            "marker_ms": 4.6,
+            "marker_highlight_ms": 5.4,
+        }
+    return {
+        "narrow": False,
+        "title": 9.0,
+        "label": 8.0,
+        "tick": 7.3,
+        "value": 7.4,
+        "note": 6.8,
+        "legend": 7.2,
+        "panel": 9.2,
+        "cell_primary": 8.8,
+        "cell_secondary": 6.7,
+        "ref_label": 6.9,
+        "marker_ms": 5.2,
+        "marker_highlight_ms": 6.3,
+    }
+
+
+def current_style() -> FigureStyle:
+    return _ACTIVE_STYLES[-1] if _ACTIVE_STYLES else FigureStyle()
+
+
+def _find_font_path(name: str, weight: str = "normal") -> str | None:
+    """Resolve font path while avoiding Heavy/Black (weight >= 800) when `normal` is requested."""
+    try:
+        want_normal = str(weight).lower() in {"normal", "regular", "book", "400"}
+        if want_normal:
+            matches = [
+                fe for fe in font_manager.fontManager.ttflist
+                if fe.name.lower() == name.lower()
+                and fe.style == "normal"
+                and (isinstance(fe.weight, int) and 300 <= fe.weight <= 550 or str(fe.weight).lower() in {"normal", "regular", "book"})
+            ]
+            if matches:
+                # Prefer closest to 400
+                matches.sort(key=lambda fe: abs((fe.weight if isinstance(fe.weight, int) else 400) - 400))
+                cand = matches[0].fname
+                if cand and Path(cand).exists():
+                    return cand
+            # If the family ONLY exists as Heavy/Black (e.g. Source Han Serif SC Heavy), skip it for normal weight!
+            any_family = [fe for fe in font_manager.fontManager.ttflist if fe.name.lower() == name.lower()]
+            if any_family and all(
+                isinstance(fe.weight, int) and fe.weight >= 800 for fe in any_family
+            ):
+                return None
+
+        path = font_manager.findfont(
+            font_manager.FontProperties(family=name, weight=weight),
+            fallback_to_default=False,
+        )
+        return path if path and Path(path).exists() else None
+    except Exception:
+        return None
+
+
+def _font_charmap(path: str) -> set[int]:
+    try:
+        font = FT2Font(path)
+        return set(font.get_charmap().keys())
+    except Exception:
+        return set()
+
+
+def _font_covers_basic_cjk(path: str) -> bool:
+    cmap = _font_charmap(path)
+    return all(ord(ch) in cmap for ch in "中图表结果")
+
+
+def font_stack(style: FigureStyle) -> list[str]:
+    """Return ordered candidate font family stack matching theme family and language."""
+    ts = get_theme_spec(style.theme)
+    is_sans = ts["family"] == "sans-serif"
+    latin_pool = LATIN_SANS_FONTS if is_sans else LATIN_FONTS
+    cjk_pool = CJK_SANS_FONTS if is_sans else CJK_FONTS
+
+    if style.lang.lower().startswith("zh"):
+        names = [style.font_cjk, *cjk_pool, style.font_latin, *latin_pool]
+    else:
+        names = [style.font_latin, *latin_pool]
+    seen: set[str] = set()
+    stack: list[str] = []
+    for name in names:
+        if name and name not in seen:
+            seen.add(name)
+            stack.append(name)
+    return stack
+
+
+def _resolve_stack(style: FigureStyle) -> list[str]:
+    if style.font_path:
+        custom_path = Path(style.font_path)
+        if not custom_path.exists():
+            raise ValueError(f"explicit font_path does not exist: {custom_path}")
+        font_manager.fontManager.addfont(str(custom_path))
+        prop = font_manager.FontProperties(fname=str(custom_path))
+        custom_name = prop.get_name()
+        if style.lang.lower().startswith("zh"):
+            style = FigureStyle(**{**style.__dict__, "font_cjk": custom_name})
+        else:
+            style = FigureStyle(**{**style.__dict__, "font_latin": custom_name})
+
+    stack = font_stack(style)
+    available: list[tuple[str, str]] = []
+    for name in stack:
+        fpath = _find_font_path(name, weight=style.font_weight)
+        if fpath is not None:
+            available.append((name, fpath))
+
+    if not available:
+        fallback = _find_font_path("DejaVu Serif") or _find_font_path("DejaVu Sans") or ""
+        available = [("DejaVu Serif", fallback)]
+
+    if style.lang.lower().startswith("zh"):
+        cjk_candidates = [
+            (name, fpath)
+            for name, fpath in available
+            if fpath and _font_covers_basic_cjk(fpath)
+        ]
+        if not cjk_candidates:
+            warnings.warn(
+                "No CJK-capable font found for Chinese figures; install "
+                "Noto Serif CJK SC / Source Han Serif SC / STSong / SimSun / Microsoft YaHei or pass font_path. "
+                "Matplotlib may render Chinese characters as missing-glyph boxes.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+        else:
+            good_cjk = [
+                name for name, fpath in cjk_candidates
+                if 0x20 in _font_charmap(fpath) and 0x2212 in _font_charmap(fpath)
+            ]
+            other_cjk = [name for name, _ in cjk_candidates if name not in good_cjk]
+            latin_avail = [
+                name for name, _ in available
+                if name not in good_cjk and name not in other_cjk
+            ]
+            if good_cjk:
+                return [*good_cjk, *other_cjk, *latin_avail]
+            return [*other_cjk, *latin_avail]
+
+    return [name for name, _ in available]
+
+
+def _validate_float(value: Any, name: str, positive: bool = True, source: str = "") -> float:
+    ctx = f"{source}: " if source else ""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{ctx}style field '{name}' must be a finite number, got {value!r}")
+    val = float(value)
+    if not math.isfinite(val):
+        raise ValueError(f"{ctx}style field '{name}' must be finite (not NaN/Inf), got {value!r}")
+    if positive and val <= 0:
+        raise ValueError(f"{ctx}style field '{name}' must be > 0, got {val}")
+    return val
+
+
+def _validate_str(value: Any, name: str, source: str = "", *, allow_empty: bool = False) -> str:
+    ctx = f"{source}: " if source else ""
+    if not isinstance(value, str):
+        raise ValueError(f"{ctx}style field '{name}' must be a string, got {type(value).__name__} ({value!r})")
+    stripped = value.strip()
+    if not allow_empty and not stripped:
+        raise ValueError(f"{ctx}style field '{name}' must not be blank")
+    return stripped
+
+
+def _validate_font_weight(value: Any, source: str = "") -> str:
+    ctx = f"{source}: " if source else ""
+    if isinstance(value, bool):
+        raise ValueError(f"{ctx}style field 'font_weight' must be a weight name or 100..900 integer, got {value!r}")
+    if isinstance(value, int):
+        if 100 <= value <= 900 and value % 100 == 0:
+            return str(value)
+        raise ValueError(f"{ctx}style field 'font_weight' numeric value must be 100..900 step 100, got {value!r}")
+    weight = _validate_str(value, "font_weight", source=source).lower()
+    if weight not in VALID_FONT_WEIGHTS:
+        raise ValueError(
+            f"{ctx}style field 'font_weight'={weight!r} not in {sorted(VALID_FONT_WEIGHTS)}"
+        )
+    return weight
+
+
+def _validate_theme(value: Any, source: str = "") -> str:
+    ctx = f"{source}: " if source else ""
+    name = _validate_str(value, "theme", source=source).lower()
+    if name not in VALID_THEMES:
+        raise ValueError(f"{ctx}unknown theme {name!r}; allowed: {sorted(VALID_THEMES)}")
+    return name
+
+
+def load_style(
+    profile: str | Path | dict[str, Any] | None = None,
+    lang: str | None = None,
+    theme: str | None = None,
+    **overrides: Any,
+) -> FigureStyle:
+    """Build a FigureStyle strictly from explicit profile + theme + overrides.
+
+    Never silently reads CWD `competition.yaml` or parent `profiles/*.yaml`.
+    Stores only portable `profile_name` and SHA-256 digest (never leaks absolute paths).
+    """
+    data: dict[str, Any] = {}
+    profile_name = "builtin-default"
+    profile_sha256 = ""
+    err_ctx = "builtin-default"
+
+    if isinstance(profile, dict):
+        data = dict(profile)
+        profile_name = "dict"
+        err_ctx = "dict profile"
+        profile_sha256 = hashlib.sha256(
+            json.dumps(data, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+        ).hexdigest()
+    elif profile is not None:
+        prof_path = Path(profile)
+        if not prof_path.exists() or not prof_path.is_file():
+            raise ValueError(f"explicit profile file not found: {prof_path}")
+        import yaml
+
+        raw_bytes = prof_path.read_bytes()
+        profile_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+        profile_name = prof_path.stem or "profile"
+        err_ctx = str(prof_path)
+        try:
+            loaded = yaml.safe_load(raw_bytes.decode("utf-8"))
+        except Exception as exc:
+            raise ValueError(f"invalid YAML in profile {prof_path}: {exc}") from exc
+        if not isinstance(loaded, dict):
+            raise ValueError(f"profile {prof_path} must be a YAML mapping")
+        data = loaded
+
+    figures = data.get("figures", {})
+    if figures is None:
+        figures = {}
+    if not isinstance(figures, dict):
+        raise ValueError(f"{err_ctx}: profile 'figures' section must be a mapping")
+
+    raw_svg = figures.get("svg", False)
+    if not isinstance(raw_svg, bool):
+        raise ValueError(f"{err_ctx}: profile 'figures.svg' must be a boolean, got {raw_svg!r}")
+
+    raw_theme = theme if theme is not None else figures.get("theme", data.get("theme", "journal"))
+    validated_theme = _validate_theme(raw_theme, source=err_ctx)
+    ts = THEMES[validated_theme]
+
+    raw_font_path = figures.get("font_path", data.get("font_path"))
+    if raw_font_path is not None:
+        raw_font_path = _validate_str(raw_font_path, "font_path", source=err_ctx)
+
+    raw_lang = lang if lang is not None else data.get("language", "en")
+    validated_lang = _validate_str(raw_lang, "language", source=err_ctx)
+
+    default_latin = ts["font_latin"]
+    default_cjk = ts["font_cjk"]
+
+    theme_palette = dict(PALETTE)
+    theme_palette.update({
+        "blue": ts["primary"],
+        "orange": ts["accent"],
+        "muted": ts["muted"],
+        "grey": ts["reference"],
+        "light": ts["grid"],
+        "ink": ts["ink"],
+    })
+
+    style = FigureStyle(
+        width_full_mm=_validate_float(figures.get("width_full_mm", WIDTH_FULL_MM), "width_full_mm", source=err_ctx),
+        width_half_mm=_validate_float(figures.get("width_half_mm", WIDTH_HALF_MM), "width_half_mm", source=err_ctx),
+        font_latin=_validate_str(figures.get("font_latin", data.get("font_latin", default_latin)), "font_latin", source=err_ctx),
+        font_cjk=_validate_str(figures.get("font_cjk", data.get("font_cjk", default_cjk)), "font_cjk", source=err_ctx),
+        font_path=raw_font_path,
+        font_weight=_validate_font_weight(figures.get("font_weight", data.get("font_weight", "normal")), source=err_ctx),
+        base_size=_validate_float(figures.get("base_size", data.get("base_size", 8.0)), "base_size", source=err_ctx),
+        lang=validated_lang,
+        theme=validated_theme,
+        palette=theme_palette,
+        svg=raw_svg,
+        grid_color=ts["grid"],
+        source=profile_name,
+        profile_name=profile_name,
+        profile_sha256=profile_sha256,
+    )
+
+    for key, value in overrides.items():
+        if value is None:
+            continue
+        if not hasattr(style, key):
+            raise ValueError(f"unknown style override: {key!r}")
+        if key in {"width_full_mm", "width_half_mm", "base_size"}:
+            value = _validate_float(value, key, source="override")
+        elif key == "svg" and not isinstance(value, bool):
+            raise ValueError(f"style override 'svg' must be bool, got {value!r}")
+        elif key == "font_weight":
+            value = _validate_font_weight(value, source="override")
+        elif key == "theme":
+            value = _validate_theme(value, source="override")
+        elif key in {"font_latin", "font_cjk", "lang"}:
+            value = _validate_str(value, key, source="override")
+        setattr(style, key, value)
+    return style
+
+
+def _apply_style(style: FigureStyle) -> None:
+    ts = get_theme_spec(style.theme)
+    stack = _resolve_stack(style)
+    family_key = "font.sans-serif" if ts["family"] == "sans-serif" else "font.serif"
+    mpl.rcParams.update({
+        "font.family": ts["family"],
+        family_key: stack,
+        "font.serif": stack,
+        "font.sans-serif": stack,
+        "font.weight": style.font_weight,
+        "font.size": style.base_size,
+        "axes.titlesize": style.base_size + 0.8,
+        "axes.titleweight": "bold",
+        "axes.labelsize": style.base_size,
+        "axes.labelcolor": ts["ink"],
+        "axes.linewidth": ts["lw_axis"],
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.edgecolor": ts["spine_color"],
+        "xtick.labelsize": max(style.base_size - 0.7, 6.4),
+        "ytick.labelsize": max(style.base_size - 0.7, 6.4),
+        "xtick.color": ts["axis"],
+        "ytick.color": ts["axis"],
+        "xtick.major.width": 0.6,
+        "ytick.major.width": 0.6,
+        "xtick.major.size": 2.6,
+        "ytick.major.size": 2.6,
+        "legend.fontsize": max(style.base_size - 0.8, 6.3),
+        "legend.frameon": False,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "savefig.facecolor": "white",
+        "pdf.fonttype": 42,
+        "ps.fonttype": 42,
+        "svg.fonttype": "none",
+        "axes.grid": False,
+        "grid.color": ts["grid"],
+        "grid.linestyle": ts["grid_ls"],
+        "grid.linewidth": 0.55,
+        "grid.alpha": ts["grid_alpha"],
+        "axes.axisbelow": True,
+        "axes.unicode_minus": False,
+    })
+
+
+def apply_style(
+    font: str | None = None,
+    size: float | None = None,
+    lang: str | None = None,
+    profile: str | Path | dict[str, Any] | None = None,
+    theme: str | None = None,
+    **overrides: Any,
+) -> FigureStyle:
+    """Apply style globally; preserves profile base_size unless `size` is explicitly given."""
+    if font is not None:
+        if not isinstance(font, str):
+            raise ValueError(
+                f"apply_style(font=...) expects a font family name (str), got {font!r}. "
+                "To set figure dimensions, pass width_mm/height_mm to new_figure()."
+            )
+        overrides["font_latin"] = font
+    if size is not None:
+        overrides["base_size"] = size
+    style = load_style(profile, lang=lang, theme=theme, **overrides)
+    _apply_style(style)
+    if _ACTIVE_STYLES:
+        _ACTIVE_STYLES[-1] = style
+    else:
+        _ACTIVE_STYLES.append(style)
+    return style
+
+
+@contextmanager
+def use_style(
+    profile: str | Path | dict[str, Any] | None = None,
+    lang: str | None = None,
+    theme: str | None = None,
+    **overrides: Any,
+) -> Iterator[FigureStyle]:
+    """Context manager that restores rcParams and active style cleanly even on exceptions."""
+    previous_rc = mpl.rcParams.copy()
+    style = load_style(profile, lang=lang, theme=theme, **overrides)
+    _ACTIVE_STYLES.append(style)
+    try:
+        _apply_style(style)
+        yield style
+    finally:
+        _ACTIVE_STYLES.pop()
+        mpl.rcParams.update(previous_rc)
+
+
+def new_figure(
+    width_mm: float | None = None,
+    height_mm: float = 70.0,
+    nrows: int = 1,
+    ncols: int = 1,
+    **kwargs: Any,
+):
+    """Create a figure using the active style's full width when width_mm is None."""
+    active = current_style()
+    width_mm = active.width_full_mm if width_mm is None else width_mm
+    fig, axes = plt.subplots(
+        nrows,
+        ncols,
+        figsize=(width_mm * MM, height_mm * MM),
+        **kwargs,
+    )
+    return fig, axes
+
+
+def check_figure_glyphs(fig, stack: Iterable[str] | None = None) -> list[str]:
+    """Check whether all non-empty text characters in `fig` are covered by resolved fonts."""
+    if stack is None:
+        active_fam = mpl.rcParams.get("font.family", ["serif"])
+        fam_kind = active_fam[0] if isinstance(active_fam, list) else str(active_fam)
+        if fam_kind == "sans-serif":
+            stack = list(mpl.rcParams.get("font.sans-serif", []))
+        else:
+            stack = list(mpl.rcParams.get("font.serif", []))
+    weight = str(mpl.rcParams.get("font.weight", "normal"))
+    union_cmap: set[int] = set()
+    for fam in stack:
+        fpath = _find_font_path(fam, weight=weight)
+        if fpath:
+            union_cmap |= _font_charmap(fpath)
+
+    try:
+        fig.canvas.draw()
+    except Exception:
+        pass
+
+    missing_chars: dict[str, str] = {}
+    for text_obj in fig.findobj(mpl.text.Text):
+        try:
+            if not text_obj.get_visible():
+                continue
+            raw = text_obj.get_text()
+        except Exception:
+            continue
+        if not raw or not raw.strip():
+            continue
+        for ch in raw:
+            if ch in ("\n", "\r", "\t"):
+                continue
+            code = ord(ch)
+            if code not in union_cmap:
+                missing_chars[ch] = f"U+{code:04X}"
+    return [f"{ch!r} ({cp})" for ch, cp in missing_chars.items()]
+
+
+def preflight(
+    fig,
+    style: FigureStyle | None = None,
+    min_font_pt: float = 6.0,
+    max_panels: int = 4,
+) -> list[str]:
+    """Return human-readable warnings for a figure before saving."""
+    style = style or current_style()
+    warnings_out: list[str] = []
+    width_mm, _ = (value * 25.4 for value in fig.get_size_inches())
+    if width_mm < style.width_half_mm - 1.0:
+        warnings_out.append(
+            f"figure width {width_mm:.1f} mm is below half-column "
+            f"{style.width_half_mm:.1f} mm"
+        )
+    main_axes = [ax for ax in fig.axes if ax.get_label() != "<colorbar>"]
+    if len(main_axes) > max_panels:
+        warnings_out.append(f"{len(main_axes)} panels exceeds the recommended {max_panels}")
+    sizes = []
+    for text in fig.findobj(mpl.text.Text):
+        try:
+            if text.get_visible() and text.get_text().strip():
+                sizes.append(text.get_fontsize())
+        except Exception:
+            continue
+    if sizes and min(sizes) < min_font_pt:
+        warnings_out.append(f"smallest text {min(sizes):.1f} pt is below {min_font_pt:.1f} pt")
+    missing = check_figure_glyphs(fig)
+    if missing:
+        warnings_out.append(
+            "missing glyphs in active font stack: "
+            + ", ".join(missing[:8])
+            + " (configure font_cjk / font_latin / font_path)"
+        )
+    return warnings_out
+
+
+def panel_label(ax, letter: str, title: str | None = None, size: float | None = None) -> None:
+    ts = get_theme_spec()
+    fig_w = ax.figure.get_size_inches()[0] * 25.4 if ax.figure else WIDTH_FULL_MM
+    lm = layout_metrics(fig_w)
+    fs = size if size is not None else lm["panel"]
+    ax.text(
+        0.0,
+        1.03,
+        letter,
+        transform=ax.transAxes,
+        va="bottom",
+        ha="left",
+        fontsize=fs,
+        fontweight="bold",
+        color=ts["ink"],
+    )
+    if title:
+        ax.set_title(title, pad=8, fontsize=lm["title"], fontweight="bold", color=ts["ink"])
+
+
+def direct_label(ax, x, y, text: str, color: str | None = None, **kwargs: Any) -> None:
+    ts = get_theme_spec()
+    fig_w = ax.figure.get_size_inches()[0] * 25.4 if ax.figure else WIDTH_FULL_MM
+    lm = layout_metrics(fig_w)
+    kwargs.setdefault("xytext", (4, 0))
+    kwargs.setdefault("va", "center")
+    kwargs.setdefault("fontsize", lm["value"])
+    ax.annotate(
+        text,
+        (x, y),
+        textcoords="offset points",
+        color=color or ts["ink"],
+        **kwargs,
+    )
+
+
+def threshold(
+    ax,
+    value: float,
+    label: str | None = None,
+    color: str | None = None,
+    orientation: str = "h",
+    label_pos: str = "top",
+) -> None:
+    """Draw a subtle dashed reference threshold line (`orientation='h'` or `'v'`)."""
+    ts = get_theme_spec()
+    fig_w = ax.figure.get_size_inches()[0] * 25.4 if ax.figure else WIDTH_FULL_MM
+    lm = layout_metrics(fig_w)
+    line_color = color or ts["reference"]
+    if orientation == "v":
+        ax.axvline(value, color=line_color, lw=ts["lw_ref"], ls=(0, (3.2, 2.4)), zorder=1)
+        if label:
+            if label_pos == "above":
+                ax.annotate(
+                    label,
+                    xy=(value, 1.0),
+                    xycoords=("data", "axes fraction"),
+                    xytext=(0, 3),
+                    textcoords="offset points",
+                    ha="center",
+                    va="bottom",
+                    fontsize=lm["ref_label"],
+                    color=line_color,
+                    annotation_clip=False,
+                )
+            else:
+                ax.annotate(
+                    label,
+                    xy=(value, 1.0),
+                    xycoords=("data", "axes fraction"),
+                    xytext=(3, -2),
+                    textcoords="offset points",
+                    ha="left",
+                    va="top",
+                    fontsize=lm["ref_label"],
+                    color=line_color,
+                )
+    elif orientation == "h":
+        ax.axhline(value, color=line_color, lw=ts["lw_ref"], ls=(0, (3.2, 2.4)), zorder=1)
+        if label:
+            ax.text(
+                ax.get_xlim()[1],
+                value,
+                label,
+                ha="right",
+                va="bottom",
+                fontsize=lm["ref_label"],
+                color=line_color,
+            )
+    else:
+        raise ValueError(f"orientation must be 'h' or 'v', got {orientation!r}")
+
+
+def _output_with_ext(stem: Path, ext: str) -> Path:
+    ext = ext.lstrip(".").lower()
+    return stem.parent / f"{stem.name}.{ext}"
+
+
+def save_figure(
+    fig,
+    stem: str | Path,
+    png_dpi: int = 320,
+    tight: bool = False,
+    svg: bool | None = None,
+    formats: Iterable[str] | None = None,
+    style: FigureStyle | None = None,
+    check: bool = True,
+    strict_glyphs: bool = False,
+    close: bool = True,
+) -> list[Path]:
+    """Save figure strictly in the requested formats (default: PDF + PNG, plus SVG if enabled)."""
+    stem = Path(stem)
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    active = style or current_style()
+
+    if formats is not None:
+        requested = [str(f).lower().lstrip(".") for f in formats]
+    else:
+        requested = ["pdf", "png"]
+
+    want_svg = active.svg if svg is None else bool(svg)
+    if want_svg and "svg" not in requested:
+        requested.append("svg")
+
+    seen: set[str] = set()
+    ordered_formats: list[str] = []
+    for fmt in requested:
+        if fmt not in {"pdf", "png", "svg"}:
+            raise ValueError(f"unsupported output format: {fmt!r}")
+        if fmt not in seen:
+            seen.add(fmt)
+            ordered_formats.append(fmt)
+
+    if not ordered_formats:
+        raise ValueError("at least one output format is required")
+
+    missing_glyphs = check_figure_glyphs(fig)
+    if check:
+        for message in preflight(fig, active):
+            warnings.warn(message, RuntimeWarning, stacklevel=2)
+
+    if strict_glyphs and missing_glyphs:
+        if close:
+            plt.close(fig)
+        raise RuntimeError(
+            "missing glyphs detected during strict export: "
+            + ", ".join(missing_glyphs[:12])
+            + ". Install a matching CJK/Latin font or set font_path."
+        )
+
+    extra = {"bbox_inches": "tight", "pad_inches": 0.02} if tight else {}
+    outputs: list[Path] = []
+    glyph_warnings: list[str] = []
+
+    try:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            for fmt in ordered_formats:
+                target = _output_with_ext(stem, fmt)
+                if fmt == "png":
+                    fig.savefig(target, dpi=png_dpi, format="png", facecolor="white", **extra)
+                else:
+                    fig.savefig(target, format=fmt, facecolor="white", **extra)
+                outputs.append(target)
+        for rec in caught:
+            msg = str(rec.message)
+            if "missing from font" in msg.lower():
+                glyph_warnings.append(msg)
+            else:
+                warnings.warn(rec.message, rec.category, stacklevel=2)
+    except Exception:
+        for created in outputs:
+            created.unlink(missing_ok=True)
+        raise
+    finally:
+        if close:
+            plt.close(fig)
+
+    if glyph_warnings:
+        if strict_glyphs:
+            for created in outputs:
+                created.unlink(missing_ok=True)
+            raise RuntimeError("font missing-glyph warnings during save: " + "; ".join(glyph_warnings[:5]))
+        for msg in glyph_warnings:
+            warnings.warn(msg, RuntimeWarning, stacklevel=2)
+
+    if strict_glyphs:
+        pdf_out = next((p for p in outputs if p.suffix.lower() == ".pdf"), None)
+        if pdf_out is not None and pdf_out.exists():
+            import pymupdf
+            from .pdf_utils import replacement_fonts
+
+            bad_fonts: list[str] = []
+            with pymupdf.open(pdf_out) as doc:
+                for page in doc:
+                    for f in replacement_fonts(page):
+                        bad_fonts.append(f"p{page.number + 1}:{f['basefont']}")
+            if bad_fonts:
+                for created in outputs:
+                    created.unlink(missing_ok=True)
+                raise RuntimeError(
+                    "replacement/fallback font(s) detected in exported PDF: "
+                    + ", ".join(bad_fonts[:6])
+                    + ". Configure a font covering all glyphs or pass font_path."
+                )
+
+    return outputs
