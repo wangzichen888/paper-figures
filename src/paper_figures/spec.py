@@ -31,6 +31,13 @@ BUILTIN_DATA_REQUIREMENTS: dict[str, frozenset[str]] = {
     "builtin:multi_trend": frozenset({"file"}),
     "builtin:matrix": frozenset({"file"}),
     "builtin:flow": frozenset({"none", "literature", "file"}),
+    "builtin:bar_grouped": frozenset({"file"}),
+    "builtin:stacked_bar": frozenset({"file"}),
+    "builtin:scatter_reg": frozenset({"file"}),
+    "builtin:heatmap": frozenset({"file"}),
+    "builtin:radar": frozenset({"file"}),
+    "builtin:cdf_roc": frozenset({"file"}),
+    "builtin:composite": frozenset({"none", "file"}),
 }
 
 BUILTIN_BUILDERS = frozenset(BUILTIN_DATA_REQUIREMENTS)
@@ -229,6 +236,9 @@ def from_dict(data: Any, file_label: str = "<spec>", index: int | None = None) -
     # Shared built-in data requirement check (P1-02: static check & build agree)
     validate_builtin_data_mode(builder, data_mode, data_val, file_label, index, fig_id)
 
+    if builder == "builtin:composite":
+        _validate_composite_panels(params, file_label, index, fig_id)
+
     # Stricter requirements for final figures
     if status == "final":
         missing_final = []
@@ -295,6 +305,60 @@ def load_specs(path: str | Path) -> list[FigureSpec]:
             )
         seen_folded[folded] = spec.id
     return specs
+
+
+def _validate_composite_panels(
+    params: dict[str, Any],
+    file_label: str,
+    index: int | None,
+    fig_id: str,
+) -> list[dict[str, Any]]:
+    panels = params.get("panels")
+    if not isinstance(panels, list) or not panels:
+        raise SpecError(
+            f"{_ctx(file_label, index, 'params.panels')} (id={fig_id!r}): "
+            "builtin:composite requires a non-empty 'params.panels' list"
+        )
+    allowed_sub = BUILTIN_BUILDERS - {"builtin:composite"}
+    for pi, panel in enumerate(panels):
+        if not isinstance(panel, dict):
+            raise SpecError(
+                f"{_ctx(file_label, index, f'params.panels[{pi}]')} (id={fig_id!r}): must be a mapping"
+            )
+        sub_b = str(panel.get("builder", "")).strip()
+        if sub_b not in allowed_sub:
+            raise SpecError(
+                f"{_ctx(file_label, index, f'params.panels[{pi}].builder')} (id={fig_id!r}): "
+                f"invalid sub-builder {sub_b!r}; allowed: {sorted(allowed_sub)}"
+            )
+        sub_req = BUILTIN_DATA_REQUIREMENTS[sub_b]
+        sub_data = str(panel.get("data", "") or "").strip()
+        if "none" not in sub_req and not sub_data:
+            raise SpecError(
+                f"{_ctx(file_label, index, f'params.panels[{pi}].data')} (id={fig_id!r}): "
+                f"sub-builder {sub_b!r} requires a relative 'data' file path"
+            )
+    return panels
+
+
+def resolve_composite_panel_data(panel: dict[str, Any], spec_path: Path, fig_id: str, pi: int) -> Path | None:
+    sub_data = str(panel.get("data", "") or "").strip()
+    if not sub_data:
+        return None
+    raw_path = Path(sub_data)
+    if raw_path.is_absolute():
+        raise SpecError(f"{fig_id}.panels[{pi}]: data path must be relative to spec directory, got {sub_data!r}")
+    spec_root = spec_path.resolve().parent
+    resolved = (spec_root / raw_path).resolve()
+    try:
+        resolved.relative_to(spec_root)
+    except ValueError as exc:
+        raise SpecError(f"{fig_id}.panels[{pi}]: data path escapes spec directory: {sub_data!r}") from exc
+    if not resolved.exists() or not resolved.is_file():
+        raise SpecError(
+            f"{fig_id}.panels[{pi}]: field 'data' points to missing file {resolved} (from {sub_data!r})"
+        )
+    return resolved
 
 
 def validate_builtin_data_mode(
@@ -366,7 +430,26 @@ def check_spec_static(spec_path: str | Path) -> list[Check]:
                 file=str(path), location=spec.id, rule="spec.data",
             ))
             continue
-        if spec.data_mode == "file":
+        if spec.builder == "builtin:composite":
+            panels = spec.params.get("panels", [])
+            sub_ok = True
+            for pi, panel in enumerate(panels):
+                try:
+                    resolved_sub = resolve_composite_panel_data(panel, path, spec.id, pi)
+                    if resolved_sub is None and "none" not in BUILTIN_DATA_REQUIREMENTS[str(panel.get("builder", ""))]:
+                        raise SpecError(f"{spec.id}.panels[{pi}]: missing required 'data' file")
+                except SpecError as exc:
+                    sub_ok = False
+                    checks.append(Check(
+                        "FAIL", f"{spec.id} panel[{pi}] data", str(exc),
+                        file=str(path), location=spec.id, rule="spec.data",
+                    ))
+            if sub_ok:
+                checks.append(Check(
+                    "PASS", f"{spec.id} data", f"{len(panels)} composite panel(s) verified",
+                    file=str(path), location=spec.id, rule="spec.data",
+                ))
+        elif spec.data_mode == "file":
             try:
                 resolved = resolve_data_path(spec, path)
                 checks.append(Check(

@@ -198,9 +198,93 @@ THEMES: dict[str, dict[str, Any]] = {
             "output": "#D55E00",
         },
     },
+    "nature": {
+        "family": "sans-serif",
+        "font_latin": "Arial",
+        "font_cjk": "Microsoft YaHei",
+        "primary": "#0072B2",
+        "accent": "#E64B35",
+        "muted": "#8491B4",
+        "reference": "#5C6773",
+        "grid": "#E8EDF2",
+        "grid_ls": "-",
+        "grid_alpha": 0.9,
+        "axis": "#3B4252",
+        "ink": "#1C2430",
+        "cmap": "YlGnBu",
+        "series": ["#0072B2", "#E64B35", "#00A087", "#3C5488", "#F39B7F", "#8491B4", "#91D1C2", "#7E6148"],
+        "linestyles": ["-", "--", "-.", ":", (0, (5, 2)), (0, (3, 1.5, 1, 1.5))],
+        "markers": ["o", "s", "^", "D", "v", "P", "X", "*"],
+        "lw_main": 1.85,
+        "lw_secondary": 1.35,
+        "lw_ref": 0.85,
+        "lw_axis": 0.65,
+        "spine_color": "#434C5E",
+        "highlight_bg": "#EDF7F5",
+        "flow_fills": {
+            "input": "#F3F6FA",
+            "process": "#EBF4FA",
+            "branch": "#F8FAFC",
+            "output": "#EDF7F5",
+        },
+        "flow_edges": {
+            "input": "#5C6773",
+            "process": "#0072B2",
+            "branch": "#3C5488",
+            "output": "#00A087",
+        },
+    },
+    "ieee": {
+        "family": "serif",
+        "font_latin": "Times New Roman",
+        "font_cjk": "Microsoft YaHei",
+        "primary": "#1B365D",
+        "accent": "#B22222",
+        "muted": "#6E7B8B",
+        "reference": "#4A5568",
+        "grid": "#DCE1E7",
+        "grid_ls": ":",
+        "grid_alpha": 0.9,
+        "axis": "#222222",
+        "ink": "#111111",
+        "cmap": "Blues",
+        "series": ["#1B365D", "#B22222", "#2E6B4E", "#6B4C9A", "#B87333", "#4A6572", "#333333", "#7F8C8D"],
+        "linestyles": ["-", "--", "-.", ":", (0, (6, 2)), (0, (3, 1, 1, 1))],
+        "markers": ["o", "s", "^", "D", "v", "P", "X", "*"],
+        "lw_main": 1.65,
+        "lw_secondary": 1.25,
+        "lw_ref": 0.85,
+        "lw_axis": 0.75,
+        "spine_color": "#222222",
+        "highlight_bg": "#F2F4F8",
+        "flow_fills": {
+            "input": "#F5F7FA",
+            "process": "#EDF1F6",
+            "branch": "#FFFFFF",
+            "output": "#F7EFEF",
+        },
+        "flow_edges": {
+            "input": "#4A5568",
+            "process": "#1B365D",
+            "branch": "#333333",
+            "output": "#B22222",
+        },
+    },
+}
+
+# Venue-specific layout & typography presets (mm column widths).
+VENUES: dict[str, dict[str, Any]] = {
+    "nature": {"width_full_mm": 180.0, "width_half_mm": 89.0, "theme": "nature", "base_size": 8.0, "dpi": 320},
+    "science": {"width_full_mm": 178.0, "width_half_mm": 85.0, "theme": "nature", "base_size": 8.0, "dpi": 320},
+    "ieee": {"width_full_mm": 181.6, "width_half_mm": 88.9, "theme": "ieee", "base_size": 8.0, "dpi": 320},
+    "neurips": {"width_full_mm": 139.7, "width_half_mm": 67.5, "theme": "journal", "base_size": 8.0, "dpi": 320},
+    "icml": {"width_full_mm": 171.5, "width_half_mm": 82.6, "theme": "journal", "base_size": 8.0, "dpi": 320},
+    "mcm": {"width_full_mm": 146.4, "width_half_mm": 71.0, "theme": "competition", "base_size": 8.0, "dpi": 320},
+    "slides": {"width_full_mm": 240.0, "width_half_mm": 116.0, "theme": "competition", "base_size": 11.0, "dpi": 300},
 }
 
 VALID_THEMES = frozenset(THEMES)
+VALID_VENUES = frozenset(VENUES)
 VALID_FONT_WEIGHTS = frozenset({
     "normal", "regular", "book", "medium", "semibold", "demibold",
     "bold", "heavy", "black", "light", "ultralight", "extrabold",
@@ -223,6 +307,8 @@ class FigureStyle:
     palette: dict[str, str] = field(default_factory=lambda: dict(PALETTE))
     svg: bool = False
     grid_color: str = "#E5E9F0"
+    dpi: int = 320
+    venue: str | None = None
     source: str = "builtin-default"
     profile_name: str = "builtin-default"
     profile_sha256: str = ""
@@ -235,12 +321,22 @@ def get_theme_spec(theme: str | None = None) -> dict[str, Any]:
     return THEMES[name]
 
 
+def _validate_venue(value: Any, source: str = "") -> str:
+    ctx = f"{source}: " if source else ""
+    name = _validate_str(value, "venue", source=source).lower()
+    if name not in VALID_VENUES:
+        raise ValueError(f"{ctx}unknown venue {name!r}; allowed: {sorted(VALID_VENUES)}")
+    return name
+
+
 def layout_metrics(width_mm: float | None = None) -> dict[str, Any]:
     """Width-aware typography & sizing guaranteeing all readable text >= 6.2 pt even at 71 mm."""
-    w = WIDTH_FULL_MM if width_mm is None else float(width_mm)
+    active = current_style()
+    w = active.width_full_mm if width_mm is None else float(width_mm)
     narrow = w < 95.0
+    scale = (active.base_size / 8.0) if active.base_size >= 10.5 else 1.0
     if narrow:
-        return {
+        base = {
             "narrow": True,
             "title": 7.9,
             "label": 7.0,
@@ -255,21 +351,27 @@ def layout_metrics(width_mm: float | None = None) -> dict[str, Any]:
             "marker_ms": 4.6,
             "marker_highlight_ms": 5.4,
         }
-    return {
-        "narrow": False,
-        "title": 9.0,
-        "label": 8.0,
-        "tick": 7.3,
-        "value": 7.4,
-        "note": 6.8,
-        "legend": 7.2,
-        "panel": 9.2,
-        "cell_primary": 8.8,
-        "cell_secondary": 6.7,
-        "ref_label": 6.9,
-        "marker_ms": 5.2,
-        "marker_highlight_ms": 6.3,
-    }
+    else:
+        base = {
+            "narrow": False,
+            "title": 9.0,
+            "label": 8.0,
+            "tick": 7.3,
+            "value": 7.4,
+            "note": 6.8,
+            "legend": 7.2,
+            "panel": 9.2,
+            "cell_primary": 8.8,
+            "cell_secondary": 6.7,
+            "ref_label": 6.9,
+            "marker_ms": 5.2,
+            "marker_highlight_ms": 6.3,
+        }
+    if scale != 1.0:
+        for k, v in list(base.items()):
+            if k not in {"narrow", "marker_ms", "marker_highlight_ms"}:
+                base[k] = round(v * scale, 2)
+    return base
 
 
 def current_style() -> FigureStyle:
@@ -447,6 +549,7 @@ def load_style(
     profile: str | Path | dict[str, Any] | None = None,
     lang: str | None = None,
     theme: str | None = None,
+    venue: str | None = None,
     **overrides: Any,
 ) -> FigureStyle:
     """Build a FigureStyle strictly from explicit profile + theme + overrides.
@@ -494,7 +597,20 @@ def load_style(
     if not isinstance(raw_svg, bool):
         raise ValueError(f"{err_ctx}: profile 'figures.svg' must be a boolean, got {raw_svg!r}")
 
-    raw_theme = theme if theme is not None else figures.get("theme", data.get("theme", "journal"))
+    raw_venue = venue if venue is not None else figures.get("venue", data.get("venue"))
+    validated_venue = _validate_venue(raw_venue, source=err_ctx) if raw_venue is not None else None
+    vp = VENUES[validated_venue] if validated_venue is not None else None
+
+    if theme is not None:
+        raw_theme = theme
+    elif "theme" in figures:
+        raw_theme = figures["theme"]
+    elif "theme" in data:
+        raw_theme = data["theme"]
+    elif vp is not None:
+        raw_theme = vp["theme"]
+    else:
+        raw_theme = "journal"
     validated_theme = _validate_theme(raw_theme, source=err_ctx)
     ts = THEMES[validated_theme]
 
@@ -507,6 +623,10 @@ def load_style(
 
     default_latin = ts["font_latin"]
     default_cjk = ts["font_cjk"]
+    default_w_full = vp["width_full_mm"] if vp else WIDTH_FULL_MM
+    default_w_half = vp["width_half_mm"] if vp else WIDTH_HALF_MM
+    default_base_size = vp["base_size"] if vp else 8.0
+    default_dpi = int(vp["dpi"]) if vp else 320
 
     theme_palette = dict(PALETTE)
     theme_palette.update({
@@ -519,20 +639,22 @@ def load_style(
     })
 
     style = FigureStyle(
-        width_full_mm=_validate_float(figures.get("width_full_mm", WIDTH_FULL_MM), "width_full_mm", source=err_ctx),
-        width_half_mm=_validate_float(figures.get("width_half_mm", WIDTH_HALF_MM), "width_half_mm", source=err_ctx),
+        width_full_mm=_validate_float(figures.get("width_full_mm", default_w_full), "width_full_mm", source=err_ctx),
+        width_half_mm=_validate_float(figures.get("width_half_mm", default_w_half), "width_half_mm", source=err_ctx),
         font_latin=_validate_str(figures.get("font_latin", data.get("font_latin", default_latin)), "font_latin", source=err_ctx),
         font_cjk=_validate_str(figures.get("font_cjk", data.get("font_cjk", default_cjk)), "font_cjk", source=err_ctx),
         font_path=raw_font_path,
         font_weight=_validate_font_weight(figures.get("font_weight", data.get("font_weight", "normal")), source=err_ctx),
-        base_size=_validate_float(figures.get("base_size", data.get("base_size", 8.0)), "base_size", source=err_ctx),
+        base_size=_validate_float(figures.get("base_size", data.get("base_size", default_base_size)), "base_size", source=err_ctx),
         lang=validated_lang,
         theme=validated_theme,
         palette=theme_palette,
         svg=raw_svg,
         grid_color=ts["grid"],
-        source=profile_name,
-        profile_name=profile_name,
+        dpi=int(figures.get("dpi", default_dpi)),
+        venue=validated_venue,
+        source=profile_name if profile is not None else (f"venue:{validated_venue}" if validated_venue else profile_name),
+        profile_name=profile_name if profile is not None else (f"venue:{validated_venue}" if validated_venue else profile_name),
         profile_sha256=profile_sha256,
     )
 
@@ -606,6 +728,7 @@ def apply_style(
     lang: str | None = None,
     profile: str | Path | dict[str, Any] | None = None,
     theme: str | None = None,
+    venue: str | None = None,
     **overrides: Any,
 ) -> FigureStyle:
     """Apply style globally; preserves profile base_size unless `size` is explicitly given."""
@@ -618,7 +741,7 @@ def apply_style(
         overrides["font_latin"] = font
     if size is not None:
         overrides["base_size"] = size
-    style = load_style(profile, lang=lang, theme=theme, **overrides)
+    style = load_style(profile, lang=lang, theme=theme, venue=venue, **overrides)
     _apply_style(style)
     if _ACTIVE_STYLES:
         _ACTIVE_STYLES[-1] = style
@@ -632,11 +755,12 @@ def use_style(
     profile: str | Path | dict[str, Any] | None = None,
     lang: str | None = None,
     theme: str | None = None,
+    venue: str | None = None,
     **overrides: Any,
 ) -> Iterator[FigureStyle]:
     """Context manager that restores rcParams and active style cleanly even on exceptions."""
     previous_rc = mpl.rcParams.copy()
-    style = load_style(profile, lang=lang, theme=theme, **overrides)
+    style = load_style(profile, lang=lang, theme=theme, venue=venue, **overrides)
     _ACTIVE_STYLES.append(style)
     try:
         _apply_style(style)
@@ -705,11 +829,74 @@ def check_figure_glyphs(fig, stack: Iterable[str] | None = None) -> list[str]:
     return [f"{ch!r} ({cp})" for ch, cp in missing_chars.items()]
 
 
+def set_title_block(
+    ax,
+    title: str,
+    subtitle: str | None = None,
+    *,
+    align: str = "left",
+    pad: float = 10.0,
+) -> None:
+    """Render a crisp publication conclusion title with an optional muted subtitle."""
+    ts = get_theme_spec()
+    fig_w = ax.figure.get_size_inches()[0] * 25.4 if ax.figure else WIDTH_FULL_MM
+    lm = layout_metrics(fig_w)
+    if subtitle:
+        x_pos = 0.0 if align == "left" else (0.5 if align == "center" else 1.0)
+        ha = align
+        ax.set_title(title, loc=align, pad=pad + lm["note"] + 4.0, fontsize=lm["title"], fontweight="bold", color=ts["ink"])
+        ax.text(
+            x_pos, 1.0 + (pad / 160.0), subtitle,
+            transform=ax.transAxes,
+            ha=ha, va="bottom",
+            fontsize=lm["note"],
+            color=ts["reference"],
+        )
+    else:
+        ax.set_title(title, loc=align, pad=pad, fontsize=lm["title"], fontweight="bold", color=ts["ink"])
+
+
+def check_text_overlaps(fig, min_overlap_px: float = 4.0) -> list[str]:
+    """Detect screen-space overlapping visible text artists across a rendered figure."""
+    try:
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+    except Exception:
+        return []
+
+    boxes: list[tuple[str, Any]] = []
+    for txt in fig.findobj(mpl.text.Text):
+        try:
+            if not txt.get_visible():
+                continue
+            raw = txt.get_text().strip()
+            if not raw:
+                continue
+            bb = txt.get_window_extent(renderer=renderer)
+            if bb.width <= 0 or bb.height <= 0:
+                continue
+            boxes.append((raw.replace("\n", " ")[:28], bb))
+        except Exception:
+            continue
+
+    overlaps: list[str] = []
+    for i in range(len(boxes)):
+        t1, b1 = boxes[i]
+        for j in range(i + 1, len(boxes)):
+            t2, b2 = boxes[j]
+            ox = min(b1.x1, b2.x1) - max(b1.x0, b2.x0)
+            oy = min(b1.y1, b2.y1) - max(b1.y0, b2.y0)
+            if ox > min_overlap_px and oy > min_overlap_px:
+                overlaps.append(f"{t1!r} overlaps {t2!r} ({ox:.0f}x{oy:.0f}px)")
+    return overlaps
+
+
 def preflight(
     fig,
     style: FigureStyle | None = None,
     min_font_pt: float = 6.0,
     max_panels: int = 4,
+    check_overlaps: bool = False,
 ) -> list[str]:
     """Return human-readable warnings for a figure before saving."""
     style = style or current_style()
@@ -739,6 +926,9 @@ def preflight(
             + ", ".join(missing[:8])
             + " (configure font_cjk / font_latin / font_path)"
         )
+    if check_overlaps:
+        for ov in check_text_overlaps(fig):
+            warnings_out.append(f"text overlap: {ov}")
     return warnings_out
 
 

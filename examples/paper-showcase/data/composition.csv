@@ -1,0 +1,5 @@
+stage,Prefill,Decode,Retrieval,Verification
+Base-7B,22,58,12,8
++ RAG,18,46,28,8
++ Verifier,16,38,20,26
+Proposed,20,34,18,28

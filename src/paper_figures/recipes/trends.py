@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..style import WIDTH_FULL_MM, get_theme_spec, layout_metrics
+from ..style import WIDTH_FULL_MM, get_theme_spec, layout_metrics, set_title_block
 from ._validate import as_float, same_length
+from .annotations import direct_end_labels
 
 
 def _contiguous_runs(mask: np.ndarray) -> list[slice]:
@@ -177,9 +178,11 @@ def multi_line_plot(
     xlabel: str = "",
     ylabel: str = "",
     title: str | None = None,
+    subtitle: str | None = None,
     crossing_note: str | None = None,
     crossing_xy: tuple[float, float] | None = None,
     legend_loc: str = "upper left",
+    direct_labels: bool = False,
 ):
     """Multi-series line chart with redundant color + linestyle + marker encoding (VIS-06, F12)."""
     ts = get_theme_spec()
@@ -190,6 +193,7 @@ def multi_line_plot(
     ax.grid(axis="y", color=ts["grid"], ls=ts["grid_ls"], lw=0.55, alpha=ts["grid_alpha"], zorder=0)
     ax.set_axisbelow(True)
 
+    end_items: list[tuple[float, str, str]] = []
     for idx, (name, ys) in enumerate(series.items()):
         y_arr = as_float(ys, name, allow_nan=True)
         same_length(x=x_arr, y=y_arr)
@@ -209,6 +213,9 @@ def multi_line_plot(
             label=name,
             zorder=4 + idx,
         )
+        valid_i = np.where(np.isfinite(y_arr))[0]
+        if valid_i.size > 0:
+            end_items.append((float(y_arr[valid_i[-1]]), name, color))
 
     if crossing_xy is not None:
         cx, cy = crossing_xy
@@ -235,7 +242,13 @@ def multi_line_plot(
     ax.set_xlabel(xlabel, fontsize=lm["label"], color=ts["ink"])
     ax.set_ylabel(ylabel, fontsize=lm["label"], color=ts["ink"])
     if title:
-        ax.set_title(title, fontsize=lm["title"], fontweight="bold", pad=8, color=ts["ink"])
-    ncol_leg = len(series) if legend_loc in ("lower center", "upper center") and len(series) <= 4 else 1
-    ax.legend(loc=legend_loc, ncol=ncol_leg, fontsize=lm["legend"], frameon=False, handlelength=2.2)
+        if subtitle:
+            set_title_block(ax, title, subtitle=subtitle, align="left", pad=8)
+        else:
+            ax.set_title(title, fontsize=lm["title"], fontweight="bold", pad=8, color=ts["ink"])
+    if direct_labels and end_items:
+        direct_end_labels(ax, float(x_arr[-1]), end_items)
+    else:
+        ncol_leg = len(series) if legend_loc in ("lower center", "upper center") and len(series) <= 4 else 1
+        ax.legend(loc=legend_loc, ncol=ncol_leg, fontsize=lm["legend"], frameon=False, handlelength=2.2)
     return ax

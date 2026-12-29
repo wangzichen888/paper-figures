@@ -1,119 +1,132 @@
 # paper-figures
 
+[![CI](https://github.com/wangzichen888/paper-figures/actions/workflows/ci.yml/badge.svg)](https://github.com/wangzichen888/paper-figures/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](LICENSE)
+[![Release v0.3.0](https://img.shields.io/badge/Release-v0.3.0-00A087.svg)](https://github.com/wangzichen888/paper-figures/releases)
 
 English | **[简体中文](README_zh.md)**
 
-A standalone, manifest-driven toolkit and Agent Skill for **reproducible academic & competition paper figures** — combining declarative `figures.yaml` builds, three cohesive publication themes (`journal`, `engineering`, `competition`), width-aware half-column typography, portable SHA-256 registries, and automated PDF/PNG/SVG/DOCX QA checks.
+A standalone, manifest-driven toolkit and **Agent Skill** for **publication-grade academic & competition paper figures** — combining **12 pure Matplotlib + NumPy recipes**, **5 cohesive themes**, **7 venue presets (`--venue`)**, **declarative multi-panel composites (`builtin:composite`)**, **portable SHA-256 registries**, and **one-command PDF/PNG/SVG/DOCX QA audit reports**.
 
-![paper-figures sample interval comparison](docs/gallery/F01.png)
-
-Browse all 12 reproducible synthetic examples in **[docs/GALLERY.md](docs/GALLERY.md)**.
+![Default Matplotlib vs paper-figures v0.3.0](docs/gallery/hero-comparison.png)
 
 ### Shortest Reproducible Command
 ```bash
-paper-figures build --spec skills/paper-figures/assets/demo/figures.yaml --out build/demo --theme journal --strict-glyphs
+paper-figures build --spec examples/paper-showcase/figures.yaml --out build/showcase --venue nature --svg --strict-glyphs
+paper-figures check --dir build/showcase --report build/showcase/qa_report.md
 ```
 
-## Features
-- **Manifest-driven builds (`figures.yaml`)**: Strict schema validation, safe built-in builders (`builtin:interval`, `builtin:distribution`, `builtin:trend`, `builtin:multi_trend`, `builtin:matrix`, `builtin:flow`), ownership-verified writes & full rollback transactions, automatic strict glyph blocking on `status: final`, and portable POSIX-relative `figure_registry.csv` with logical profile provenance.
-- **Verified plotting recipes**:
-  - Horizontal interval plots & sensitivity tornado diagrams with vertical reference baselines (`ax.axvline`) and non-overlapping direct labels
-  - 1–8 group distribution panels (violin + box + color/marker-encoded jitter, optional missing-group placeholder)
-  - Step & linear trend bands with matched post-step interpolation and explicit NaN gap splitting
-  - Dual-encoded crossing multi-series line plots (`multi_line_plot`)
-  - Confusion heatmaps with strict `counts` vs `proportions` modes and optional row-total denominators
-  - Role-tinted rounded-card workflow diagrams (`flow_boxes`)
-- **Multi-layer automated QA (`paper-figures check`)**:
-  - **Static spec check (`--spec`)**: zero code execution
-  - **Figure checks (`--figure`)**: PDF width, font embedding, fallback/replacement font detection, content classification (`vector`/`mixed`/`raster`/`unknown`), PNG two-axis/effective DPI & real alpha transparency, SVG root/scale/CSS `font:` shorthand
-  - **Manuscript checks (`--paper`, `--docx`)**: independent PDF + DOCX checks, Word table traversal, PDF-vs-DOCX label diff, 4-part reference/continuity/order rules, language-configurable caption length
-  - **Registry checks (`--registry`)**: portable path verification and per-format SHA-256 integrity
-- **Agent Skill included**: ready-to-use `skills/paper-figures/SKILL.md` with strict read-only audit, planning, and controlled build routes.
+---
+
+## 5 Publication Themes & 7 Venue Presets (`--venue`)
+
+![Five built-in themes](docs/gallery/themes-5.png)
+
+| Preset (`--venue`) | Full Width | Half-Col Width | Default Theme | Base Font | Target Use |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `nature` | `180.0 mm` | `89.0 mm` | `nature` | `8.0 pt` | Nature / NPG journals |
+| `science` | `178.0 mm` | `85.0 mm` | `nature` | `8.0 pt` | Science journals |
+| `ieee` | `181.6 mm` | `88.9 mm` | `ieee` | `8.0 pt` | IEEE Transactions (B&W safe) |
+| `neurips` | `139.7 mm` | `67.5 mm` | `journal` | `8.0 pt` | NeurIPS proceedings |
+| `icml` | `171.5 mm` | `82.6 mm` | `journal` | `8.0 pt` | ICML proceedings |
+| `mcm` | `146.4 mm` | `71.0 mm` | `competition` | `8.0 pt` | MCM/ICM & A4 manuscripts |
+| `slides` | `240.0 mm` | `116.0 mm` | `competition` | `11.0 pt` | Talks / posters (scaled fonts) |
+
+---
+
+## 12 Built-in Recipes (+ Declarative `builtin:composite`)
+
+Browse all 19 reproducible synthetic figures (`F01`–`F19`) in **[docs/GALLERY.md](docs/GALLERY.md)**.
+
+| Builder | Recipe | Best For |
+| :--- | :--- | :--- |
+| `builtin:interval` | `interval_plot` | Method comparisons & one-way sensitivity tornados |
+| `builtin:distribution` | `distribution_panel` | 1–8 group violin + IQR box + jittered points |
+| `builtin:trend` | `line_with_band` | Step/linear trends, uncertainty bands, NaN gaps |
+| `builtin:multi_trend` | `multi_line_plot` | Crossing series with dual encoding & direct labels |
+| `builtin:matrix` | `confusion_heatmap` | Confusion matrices with row totals & column-order safety |
+| `builtin:flow` | `flow_boxes` | Role-tinted branching/merging analysis workflows |
+| `builtin:bar_grouped` | `grouped_bar_plot` | Ablations, error bars, highlight, significance brackets |
+| `builtin:stacked_bar` | `stacked_bar_plot` | Absolute & 100%-normalized stage/cost composition |
+| `builtin:scatter_reg` | `scatter_regression_plot` | OLS + approx. 95% CI band, Pareto frontier, nudged labels |
+| `builtin:heatmap` | `annotated_heatmap` | Rectangular / correlation heatmaps, diverging & masked upper |
+| `builtin:radar` | `radar_plot` | 3–10 axis model capability comparison |
+| `builtin:cdf_roc` | `cdf_roc_plot` | ROC (auto AUC + Youden) & Empirical CDF (quantiles) |
+| **`builtin:composite`** | `build_composite` | **Declarative 2×2 / custom multi-panel YAML figures** |
+
+---
 
 ## Quick Start
 
-### 1. Create a virtual environment and install
-
-**macOS / Linux (bash)**
+### 1. Install
 ```bash
+# macOS / Linux (bash)
 python3 -m venv .venv
 .venv/bin/python -m pip install -e ".[docx]"
-```
 
-**Windows (PowerShell)**
-```powershell
+# Windows (PowerShell)
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[docx]"
 ```
 
-### 2. Validate, build, and audit the bundled synthetic demo
-
-**macOS / Linux (bash)**
+### 2. Build the 4-Figure Paper Showcase & Generate a QA Report
 ```bash
-.venv/bin/paper-figures check --spec skills/paper-figures/assets/demo/figures.yaml --strict
-.venv/bin/paper-figures build --spec skills/paper-figures/assets/demo/figures.yaml --out build/demo --svg
-.venv/bin/paper-figures check --registry build/demo/figure_registry.csv --figure build/demo/Figure_Demo.pdf --figure build/demo/Figure_Demo.png --figure build/demo/Figure_Demo.svg --strict
+paper-figures check --spec examples/paper-showcase/figures.yaml --strict
+paper-figures build --spec examples/paper-showcase/figures.yaml --out build/showcase --venue nature --svg --strict-glyphs
+paper-figures check --dir build/showcase --report build/showcase/qa_report.md
 ```
 
-**Windows (PowerShell)**
-```powershell
-.\.venv\Scripts\paper-figures.exe check --spec skills/paper-figures/assets/demo/figures.yaml --strict
-.\.venv\Scripts\paper-figures.exe build --spec skills/paper-figures/assets/demo/figures.yaml --out build/demo --svg
-.\.venv\Scripts\paper-figures.exe check --registry build/demo/figure_registry.csv --figure build/demo/Figure_Demo.pdf --figure build/demo/Figure_Demo.png --figure build/demo/Figure_Demo.svg --strict
+### 3. Reproduce the Full 19-Figure Gallery
+```bash
+python tools/render_gallery.py --out build/gallery
 ```
 
-### 3. Use in Python
-```python
-from paper_figures.style import use_style, new_figure, save_figure, WIDTH_FULL_MM
-from paper_figures.recipes import interval_plot
+---
 
-with use_style(lang="en") as style:
-    fig, ax = new_figure(WIDTH_FULL_MM, 58)
-    interval_plot(
-        ax,
-        labels=["Method C", "Method B", "Method A"],
-        estimate=[64.2, 58.5, 54.1],
-        low=[60.1, 54.8, 50.4],
-        high=[68.3, 62.2, 57.8],
-        baseline=50.0,
-        xlabel="Score (%)",
-    )
-    save_figure(fig, "build/Figure_1", formats=("pdf", "png"), style=style)
-```
+## Using as an Agent Skill (Antigravity / Claude Code / Cursor / Codex)
 
-## Exit Codes & Check Statuses
+Unlike prompt-only skill collections, `skills/paper-figures/SKILL.md` is backed by a deterministic Python CLI that **refuses to fabricate missing data** (fails statically on missing CSVs) and **preserves `[TBD]` placeholders** for unknown statistics.
+
+- **Antigravity / Codex / Claude Code**: copy `skills/paper-figures/` into your workspace or global skills folder (e.g., `.agents/skills/paper-figures/` or `~/.claude/skills/paper-figures/`) and install the package (`pip install -e ".[docx]"`).
+- **Cursor**: reference `skills/paper-figures/SKILL.md` inside `.cursor/rules/` and run `paper-figures check --spec ... --json` before calling `build`.
+
+---
+
+## Automated QA & Exit Codes
 - `PASS`: verified cleanly
-- `WARN`: risk or style threshold warning
-- `UNKNOWN`: requested check could not be verified (e.g. missing PNG DPI without `--target-width-mm`, uncomputable SVG transform)
-- `FAIL`: confirmed defect or unreadable/missing input
-- Exit codes: `0` = ok, `1` = `FAIL` (or `WARN`/`UNKNOWN` under `--strict`), `2` = CLI usage error.
+- `WARN`: style/threshold warning (e.g., low grayscale spread, raster image inside PDF)
+- `UNKNOWN`: unverifiable without extra info (e.g., scanned PDF without OCR, missing PNG DPI without `--target-width-mm`)
+- `FAIL`: confirmed defect or missing/invalid input
+- Exit codes: `0` = ok · `1` = `FAIL` (or `WARN`/`UNKNOWN` under `--strict`) · `2` = CLI usage error
 
 ## Documentation
-- [docs/GALLERY.md](docs/GALLERY.md) — 12 reproducible synthetic example figures (F01–F12)
-- [docs/FIGURE_SPEC.md](docs/FIGURE_SPEC.md) — `figures.yaml` schema, path rules, CLI reference
-- [docs/VIZ_PLAYBOOK.md](docs/VIZ_PLAYBOOK.md) — 7-step evidence-driven visualization workflow & defaults vs. automated checks
-- [docs/SPEC_MAPPING_3_1.md](docs/SPEC_MAPPING_3_1.md) — 19-row traceability mapping from the original audit Section 3.1
-- [docs/CHART_SELECTOR.md](docs/CHART_SELECTOR.md) — evidence-to-chart lookup table
+- [docs/GALLERY.md](docs/GALLERY.md) — All 19 synthetic examples (`F01`–`F19`)
+- [docs/FIGURE_SPEC.md](docs/FIGURE_SPEC.md) — `figures.yaml` schema, `builtin:composite`, CLI flags
+- [docs/CHART_SELECTOR.md](docs/CHART_SELECTOR.md) — Evidence-to-chart lookup table
 - [docs/CAPTIONS.md](docs/CAPTIONS.md) — 7 caption templates (EN/ZH)
-- [docs/PITFALLS.md](docs/PITFALLS.md) — pre-submission checklist
-- [docs/MIGRATION_V1.md](docs/MIGRATION_V1.md) — upgrading from legacy v1 scripts & optional pipeline integration
-- [SOURCES.md](SOURCES.md) — provenance, third-party dependencies, and license details
+- [docs/VIZ_PLAYBOOK.md](docs/VIZ_PLAYBOOK.md) — 7-step evidence-driven workflow
+- [docs/PITFALLS.md](docs/PITFALLS.md) — Pre-submission visual checklist
+- [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SOURCES.md](SOURCES.md)
+
+<details>
+<summary>Internal / Developer Traceability Docs</summary>
+
+- [docs/SPEC_MAPPING_3_1.md](docs/SPEC_MAPPING_3_1.md) — 19-row audit traceability mapping
+- [docs/MIGRATION_V1.md](docs/MIGRATION_V1.md) — Upgrading from legacy v1 scripts
+
+</details>
 
 ## Running Tests
 ```bash
-# macOS / Linux
-.venv/bin/python -m pip install -e ".[test]"
-.venv/bin/python -B -m pytest tests -q
-
-# Windows (PowerShell)
-.\.venv\Scripts\python.exe -m pip install -e ".[test]"
-.\.venv\Scripts\python.exe -B -m pytest tests -q
+.venv/bin/python -m pip install -e ".[test]"   # Windows: .\.venv\Scripts\python.exe
+.venv/bin/python -B -m pytest tests -q -ra
+python tools/privacy_scan.py --target . --ignore-dev-dirs --json
 ```
 
 ## Security & Scope Note
-- By default, `paper-figures` only executes safe built-in builders (`builtin:*`). `check --spec` never imports or runs external scripts.
-- External `script:` builders are disabled unless `--allow-external-scripts --trusted-root <dir>` is explicitly passed; authorized scripts run **in-process** (path whitelist + symlink/junction checks, **not** an OS container sandbox).
+- By default, `paper-figures` only executes safe built-in builders (`builtin:*`). `check --spec` never imports or executes external scripts.
+- External `script:` builders require explicit `--allow-external-scripts --trusted-root <dir>` and execute **in-process** (path whitelist + symlink/junction checks, **not** an OS container sandbox).
 
 ## License
-Licensed under **[GNU AGPL v3.0 or later (`AGPL-3.0-or-later`)](LICENSE)** — aligned with the `AGPL-3.0` license option of our `pymupdf` dependency. See [SOURCES.md](SOURCES.md) for full dependency licensing notes.
+Licensed under **[GNU AGPL v3.0 or later (`AGPL-3.0-or-later`)](LICENSE)** — aligned with the `AGPL-3.0` license option of our `pymupdf` dependency. See [SOURCES.md](SOURCES.md).

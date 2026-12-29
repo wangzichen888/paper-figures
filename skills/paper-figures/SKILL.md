@@ -41,9 +41,9 @@ Choose exactly ONE route based on the user's request — never mix read-only rev
      paper-figures check --spec path/to/figures.yaml --strict
      ```
   2. Verify every required local data file exists before building. If a declared CSV/data file is missing, **STOP immediately** and report the missing file — do NOT fabricate data or fall back to unrelated files.
-  3. Build using registered `builtin:*` builders by default, respecting the manifest's declared `outputs` (do NOT force `--svg` unless the user or manifest requests SVG). Optional `--theme journal|engineering|competition` selects one of the three built-in scientific themes. Add `--strict-glyphs` on final/delivery builds (`status: final` also enforces strict glyph & replacement-font blocking automatically):
+  3. Build using registered `builtin:*` builders by default (`interval`, `distribution`, `trend`, `multi_trend`, `matrix`, `flow`, `bar_grouped`, `stacked_bar`, `scatter_reg`, `heatmap`, `radar`, `cdf_roc`, and declarative `composite`), respecting the manifest's declared `outputs` (do NOT force `--svg` unless the user or manifest requests SVG). Optional `--theme journal|nature|ieee|engineering|competition` and `--venue nature|science|ieee|neurips|icml|mcm|slides` apply publication-ready column widths and styling. Add `--strict-glyphs` on final/delivery builds (`status: final` also enforces strict glyph & replacement-font blocking automatically):
      ```bash
-     paper-figures build --spec path/to/figures.yaml --out path/to/out --strict-glyphs
+     paper-figures build --spec path/to/figures.yaml --out path/to/out --venue nature --strict-glyphs
      ```
      - **External `script:` safety rule**: External Python scripts are disabled by default. Never run `--allow-external-scripts` unless the user explicitly authorizes executing that trusted script inside an explicit `--trusted-root`.
   4. Audit **only the actual generated artifacts** (matching `outputs` in the manifest/registry) plus the registry CSV:
@@ -58,6 +58,7 @@ Choose exactly ONE route based on the user's request — never mix read-only rev
   - Run ONLY `paper-figures check`:
     ```bash
     paper-figures check --spec path/to/figures.yaml --json
+    paper-figures check --dir build/out --report build/out/qa_report.md --strict
     paper-figures check --figure fig.pdf --figure fig.png --registry figure_registry.csv --strict --json
     paper-figures check --paper manuscript.pdf --docx manuscript.docx --strict --json
     ```

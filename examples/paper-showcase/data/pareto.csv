@@ -1,0 +1,12 @@
+x,y,group,label
+42,61.2,Baseline,Base-7B
+68,66.4,Baseline,Base-13B
+125,70.8,Baseline,Base-32B
+56,69.5,Tuned,FT-7B
+88,74.2,Tuned,FT-13B
+160,76.8,Tuned,FT-32B
+74,78.6,Proposed,Ours-7B
+108,80.1,Proposed,Ours-13B
+190,80.9,Proposed,Ours-32B
+95,71.2,Baseline,Dense-14B
+140,73.4,Tuned,LoRA-14B

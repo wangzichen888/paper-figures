@@ -51,7 +51,7 @@ def test_vis_03_highlight_validation_and_reordered_emphasis():
 
 
 def test_vis_04_three_themes_and_unknown_rejected():
-    assert VALID_THEMES == {"journal", "engineering", "competition"}
+    assert VALID_THEMES == {"journal", "engineering", "competition", "nature", "ieee"}
     with pytest.raises(ValueError, match="unknown theme"):
         load_style(theme="neon_party")
     for th in sorted(VALID_THEMES):

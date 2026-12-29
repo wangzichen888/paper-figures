@@ -12,6 +12,7 @@ from .check_figure import check_figure
 from .check_paper import DEFAULT_MIN_CAPTION_CHARS_EN, check_paper
 from .checks import Check, exit_code_for
 from .registry import check_registry
+from .report import audit_directory, write_qa_report
 from .spec import SpecError, check_spec_static
 
 
@@ -35,6 +36,7 @@ def _cmd_build(args: argparse.Namespace) -> int:
             profile=args.profile,
             lang=args.lang,
             theme=args.theme,
+            venue=args.venue,
             allow_external_scripts=args.allow_external_scripts,
             trusted_root=args.trusted_root,
             strict_glyphs=args.strict_glyphs,
@@ -80,8 +82,8 @@ class _JsonAwareArgumentParser(argparse.ArgumentParser):
 
 
 def _cmd_check(args: argparse.Namespace) -> int:
-    if not any((args.spec, args.figure, args.paper, args.docx, args.registry)):
-        msg = "provide at least one of --spec, --figure, --paper, --docx, or --registry"
+    if not any((args.spec, args.figure, args.paper, args.docx, args.registry, args.dir)):
+        msg = "provide at least one of --spec, --figure, --dir, --paper, --docx, or --registry"
         if args.json:
             print(_json_usage_error(msg))
         else:
@@ -89,6 +91,21 @@ def _cmd_check(args: argparse.Namespace) -> int:
         return 2
 
     checks: list[Check] = []
+    file_summary: dict[str, dict[str, str]] = {}
+
+    if args.dir:
+        d_checks, file_summary = audit_directory(
+            args.dir,
+            min_width_mm=args.min_width_mm,
+            min_font_pt=args.min_font_pt,
+            min_dpi=args.min_dpi,
+            target_width_mm=args.target_width_mm,
+        )
+        checks.extend(d_checks)
+        if args.report:
+            rp = write_qa_report(args.report, args.dir, checks, file_summary)
+            if not args.json:
+                print(f"wrote QA report: {rp}\n")
 
     if args.spec:
         checks.extend(_safe_run(str(args.spec), "spec.error", lambda: check_spec_static(args.spec)))
@@ -162,7 +179,12 @@ def build_parser(*, json_mode: bool = False) -> argparse.ArgumentParser:
     p_build.add_argument(
         "--theme",
         default=None,
-        help="Visual theme ('journal', 'engineering', or 'competition')",
+        help="Visual theme ('journal', 'nature', 'ieee', 'engineering', or 'competition')",
+    )
+    p_build.add_argument(
+        "--venue",
+        default=None,
+        help="Venue preset ('nature', 'science', 'ieee', 'neurips', 'icml', 'mcm', 'slides')",
     )
     p_build.add_argument(
         "--allow-external-scripts",
@@ -191,6 +213,8 @@ def build_parser(*, json_mode: bool = False) -> argparse.ArgumentParser:
     )
     p_check.add_argument("--spec", type=Path, default=None, help="Static manifest check (no execution)")
     p_check.add_argument("--figure", action="append", type=Path, default=[], help="Figure PDF/PNG/SVG (repeatable)")
+    p_check.add_argument("--dir", type=Path, default=None, help="Audit all figures and registry inside a directory")
+    p_check.add_argument("--report", type=Path, default=None, help="Write a Markdown QA report (used with --dir)")
     p_check.add_argument("--paper", type=Path, default=None, help="Composed manuscript PDF")
     p_check.add_argument("--docx", type=Path, default=None, help="Manuscript DOCX (standalone or paired with --paper)")
     p_check.add_argument("--registry", type=Path, default=None, help="figure_registry.csv")

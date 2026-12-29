@@ -30,7 +30,7 @@ from .registry import (
 from .spec import FigureSpec, SpecError, load_specs, resolve_data_path
 from .style import FigureStyle, _output_with_ext, load_style, save_figure, use_style
 
-_PACKAGE_VERSION = "0.2.0"
+_PACKAGE_VERSION = "0.3.0"
 
 
 def _package_source_digest() -> str:
@@ -367,6 +367,7 @@ def build_from_spec(
     profile: str | Path | dict[str, Any] | None = None,
     lang: str | None = None,
     theme: str | None = None,
+    venue: str | None = None,
     allow_external_scripts: bool = False,
     trusted_root: str | Path | None = None,
     strict_glyphs: bool = False,
@@ -394,13 +395,17 @@ def build_from_spec(
     else:
         selected = all_specs
 
-    # Resolve style early so invalid profile/theme fails before creating output directories
-    preview_style = load_style(profile=profile, lang=lang, theme=theme)
+    # Resolve style early so invalid profile/theme/venue fails before creating output directories
+    preview_style = load_style(profile=profile, lang=lang, theme=theme, venue=venue)
 
-    # Pre-validate ALL data files & external scripts BEFORE touching disk
+    # Pre-validate ALL data files, composite panels & external scripts BEFORE touching disk
     resolved_data_map: dict[str, Path | None] = {}
     for spec in selected:
         resolved_data_map[spec.id] = resolve_data_path(spec, spec_p)
+        if spec.builder == "builtin:composite":
+            from .spec import resolve_composite_panel_data
+            for pi, panel in enumerate(spec.params.get("panels", [])):
+                resolve_composite_panel_data(panel, spec_p, spec.id, pi)
         if spec.builder.startswith("script:"):
             _resolve_external_script(spec, spec_p, allow_external_scripts, tr_root)
 
@@ -431,15 +436,19 @@ def build_from_spec(
             effective_strict_glyphs = bool(strict_glyphs or spec.status == "final")
 
             eff_theme = spec.params.get("theme") if theme is None else theme
-            with use_style(profile=profile, lang=lang, theme=eff_theme) as active_style:
+            with use_style(profile=profile, lang=lang, theme=eff_theme, venue=venue) as active_style:
                 fmts = _effective_formats(spec, active_style, cli_svg=svg)
-                fig = _invoke_builder(builder_fn, spec, data_path)
+                if spec.builder == "builtin:composite":
+                    fig = builder_fn(spec, data_path, spec_path=spec_p)
+                else:
+                    fig = _invoke_builder(builder_fn, spec, data_path)
                 w_in, h_in = fig.get_size_inches()
                 eff_w_mm = round(float(w_in) * 25.4, 2)
                 eff_h_mm = round(float(h_in) * 25.4, 2)
                 staged_outputs = save_figure(
                     fig,
                     staging_dir / spec.id,
+                    png_dpi=active_style.dpi,
                     formats=fmts,
                     svg=False,  # already resolved cleanly into `fmts`
                     style=active_style,

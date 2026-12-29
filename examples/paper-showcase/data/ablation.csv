@@ -1,0 +1,13 @@
+category,series,value,err
+GSM8K,Baseline,61.2,1.8
+GSM8K,+ CoT Prompt,68.4,1.6
+GSM8K,+ Verifier,73.1,1.4
+GSM8K,Proposed (Full),78.6,1.1
+MATH,Baseline,32.5,2.0
+MATH,+ CoT Prompt,39.8,1.8
+MATH,+ Verifier,44.2,1.5
+MATH,Proposed (Full),51.4,1.2
+BBH,Baseline,58.0,1.5
+BBH,+ CoT Prompt,63.5,1.4
+BBH,+ Verifier,67.9,1.3
+BBH,Proposed (Full),72.8,1.0

@@ -1,83 +1,79 @@
 # paper-figures
 
+[![CI](https://github.com/wangzichen888/paper-figures/actions/workflows/ci.yml/badge.svg)](https://github.com/wangzichen888/paper-figures/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](LICENSE)
+[![Release v0.3.0](https://img.shields.io/badge/Release-v0.3.0-00A087.svg)](https://github.com/wangzichen888/paper-figures/releases)
 
 **[English](README.md)** | 简体中文
 
-面向**科研论文与数学建模竞赛**的独立、可复现绘图工具包与 Agent Skill：用声明式 `figures.yaml` 驱动出图，内置三套论文主题（`journal`、`engineering`、`competition`）、全宽/半栏原生字号适配、可移植 SHA-256 图表台账，以及 PDF / PNG / SVG / DOCX 自动化提交前质检。
+面向**科研论文与数学建模竞赛**的独立、可复现绘图工具包与 **Agent Skill**：内置 **12 套纯 Matplotlib + NumPy 科研配方**、**5 套出版级主题**、**7 组期刊/会议/汇报预设（`--venue`）**、**声明式多面板组合图（`builtin:composite`）**、**SHA-256 溯源台账**，以及**一键目录质检报告（`check --dir --report`）**。
 
-![paper-figures 示例：区间对比图](docs/gallery/F01.png)
+![默认 Matplotlib 与 paper-figures v0.3.0 效果对比](docs/gallery/hero-comparison.png)
 
-查看全部 12 张纯合成可复现示例图：**[docs/GALLERY.md](docs/GALLERY.md)**。
+### 最短一键复现命令
+```bash
+paper-figures build --spec examples/paper-showcase/figures.yaml --out build/showcase --venue nature --svg --strict-glyphs
+paper-figures check --dir build/showcase --report build/showcase/qa_report.md
+```
 
-## 核心特性
+---
 
-- **清单驱动构建（`figures.yaml`）**：严格 Schema 校验、6 个内置安全配方（`builtin:interval`、`builtin:distribution`、`builtin:trend`、`builtin:multi_trend`、`builtin:matrix`、`builtin:flow`）、写前归属校验与失败全量回滚、`status: final` 默认严格缺字拦截，以及带相对路径与 SHA-256 的 `figure_registry.csv`。
-- **防踩坑科研绘图配方**：
-  - 水平区间图与单因素敏感性龙卷风图（垂直基线 `ax.axvline`、重点强调带、右对齐数值列）
-  - 1–8 组分布图（小提琴 + IQR 箱线 + 白描边中位点 + 颜色/形状双编码散点）
-  - 阶梯/线性趋势与置信带（`post` 阶梯顶点对齐、显式 `allow_gaps=True` NaN 缺口断开）
-  - 双编码交叉折线图（颜色 + 线型 + 标记点 + 交叉标注）
-  - 混淆矩阵热图（严格区分 `counts` / `proportions`，支持不等分母行总数显示）
-  - 角色配色圆角流程图
-- **多层自动化质检（`paper-figures check`）**：
-  - 静态清单检查（`--spec`）：零代码执行
-  - 单图检查（`--figure`）：PDF 宽度、字体嵌入、矢量/混合/位图判定、PNG 双轴/目标宽度 DPI 与透明底检测、SVG 缩放与 CSS 选择器/继承字号联算
-  - 稿件检查（`--paper` / `--docx`）：独立检查 PDF 与 DOCX（扫描/不可提取页降级为 `UNKNOWN`，不误报 `PASS`）、编号连续性与首引顺序检查
-  - 台账检查（`--registry`）：相对路径完整性与逐格式 SHA-256 校验
-- **自带 Agent Skill**：`skills/paper-figures/SKILL.md`（缺数据即停机、未知统计量保留 `[TBD]`、只读质检边界清晰）。
+## 5 套出版级主题 & 7 组版面预设（`--venue`）
+
+![五套内置主题横向对比](docs/gallery/themes-5.png)
+
+| 预设（`--venue`） | 全宽 | 半栏宽度 | 默认主题 | 基准字号 | 适用场景 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `nature` | `180.0 mm` | `89.0 mm` | `nature` | `8.0 pt` | Nature / NPG 系列期刊 |
+| `science` | `178.0 mm` | `85.0 mm` | `nature` | `8.0 pt` | Science 系列期刊 |
+| `ieee` | `181.6 mm` | `88.9 mm` | `ieee` | `8.0 pt` | IEEE Transactions（黑白打印友好） |
+| `neurips` | `139.7 mm` | `67.5 mm` | `journal` | `8.0 pt` | NeurIPS 会议 |
+| `icml` | `171.5 mm` | `82.6 mm` | `journal` | `8.0 pt` | ICML 会议 |
+| `mcm` | `146.4 mm` | `71.0 mm` | `competition` | `8.0 pt` | 美赛/国赛与 A4 论文 |
+| `slides` | `240.0 mm` | `116.0 mm` | `competition` | `11.0 pt` | 学术汇报 / 组会 PPT |
+
+---
+
+## 12 个内置配方 + 声明式组合图（`builtin:composite`）
+
+浏览全部 19 张纯合成可复现示例图（`F01`–`F19`）：**[docs/GALLERY.md](docs/GALLERY.md)**。
+
+- **对比与分布**：`builtin:interval`（区间/龙卷风敏感性）、`builtin:bar_grouped`（分组柱状/消融/显著性括号）、`builtin:stacked_bar`（绝对/100% 堆叠）、`builtin:distribution`（1–8 组小提琴+IQR+抖动散点）、`builtin:radar`（3–10 维雷达图）
+- **趋势与关系**：`builtin:trend`（阶梯/线性+置信带+NaN 缺口）、`builtin:multi_trend`（双编码交叉折线+直接末梢标注）、`builtin:scatter_reg`（OLS 回归+近似 95% 置信带+Pareto 前沿+防重叠标签）、`builtin:cdf_roc`（ROC 自动 AUC/Youden + 经验 CDF 分位点）
+- **矩阵与流程**：`builtin:matrix`（混淆矩阵，行列对齐+不等分母行总数）、`builtin:heatmap`（通用发散/下三角相关性热图）、`builtin:flow`（圆角角色流程图）
+- **多面板组合**：**`builtin:composite`**（纯 YAML 声明 2×2 等组合图，支持缺子图 CSV 静态拦截）
+
+---
 
 ## 快速开始
 
-### 1. 创建虚拟环境并安装
-
-**macOS / Linux (bash)**
 ```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -e ".[docx]"
-```
+# 1. 创建虚拟环境并安装
+python3 -m venv .venv                               # Windows: python -m venv .venv
+.venv/bin/python -m pip install -e ".[docx]"        # Windows: .\.venv\Scripts\python.exe -m pip install -e ".[docx]"
 
-**Windows (PowerShell)**
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[docx]"
-```
+# 2. 构建完整 4 图示例论文并生成 Markdown 审稿质检报告
+paper-figures check --spec examples/paper-showcase/figures.yaml --strict
+paper-figures build --spec examples/paper-showcase/figures.yaml --out build/showcase --venue nature --svg --strict-glyphs
+paper-figures check --dir build/showcase --report build/showcase/qa_report.md
 
-### 2. 校验、构建并审计示例图
-
-**macOS / Linux (bash)**
-```bash
-.venv/bin/paper-figures check --spec skills/paper-figures/assets/demo/figures.yaml --strict
-.venv/bin/paper-figures build --spec skills/paper-figures/assets/demo/figures.yaml --out build/demo --svg
-.venv/bin/paper-figures check --registry build/demo/figure_registry.csv --figure build/demo/Figure_Demo.pdf --figure build/demo/Figure_Demo.png --figure build/demo/Figure_Demo.svg --strict
-```
-
-**Windows (PowerShell)**
-```powershell
-.\.venv\Scripts\paper-figures.exe check --spec skills/paper-figures/assets/demo/figures.yaml --strict
-.\.venv\Scripts\paper-figures.exe build --spec skills/paper-figures/assets/demo/figures.yaml --out build/demo --svg
-.\.venv\Scripts\paper-figures.exe check --registry build/demo/figure_registry.csv --figure build/demo/Figure_Demo.pdf --figure build/demo/Figure_Demo.png --figure build/demo/Figure_Demo.svg --strict
-```
-
-### 3. 复现全部 12 张 Gallery 示例图
-```bash
+# 3. 一键复现全部 19 张 Gallery 示例图
 python tools/render_gallery.py --out build/gallery
 ```
 
-## 运行测试
-```bash
-# macOS / Linux
-.venv/bin/python -m pip install -e ".[test]"
-.venv/bin/python -B -m pytest tests -q
+## 接入 AI Agent Skill（Antigravity / Claude Code / Cursor / Codex）
 
-# Windows (PowerShell)
-.\.venv\Scripts\python.exe -m pip install -e ".[test]"
-.\.venv\Scripts\python.exe -B -m pytest tests -q
+与纯提示词 Skill 不同，`skills/paper-figures/SKILL.md` 背后有确定性的 Python CLI 护栏：**缺 CSV 静态失败停机、未知统计量保留 `[TBD]`、自动检测灰度对比度与字号下限**。
+- 将 `skills/paper-figures/` 复制到对应客户端的 skills 目录（如 `.agents/skills/paper-figures/` 或 `~/.claude/skills/paper-figures/`），并安装本包即可使用。
+
+## 测试与隐私自检
+```bash
+.venv/bin/python -m pip install -e ".[test]"
+.venv/bin/python -B -m pytest tests -q -ra
+python tools/privacy_scan.py --target . --ignore-dev-dirs --json
 ```
 
-## 安全边界说明
-- 默认仅允许运行内置构建器（`builtin:*`），`check --spec` 不会导入或执行任何外部脚本。
-- 外部 `script:` 构建器默认禁用，须显式传入 `--allow-external-scripts --trusted-root <dir>`；授权脚本在**同进程**内执行（提供路径白名单与符号链接/联接拦截，**不是** OS 容器沙箱）。
-
-## 开源协议
-本项目采用 **[GNU AGPL v3.0 or later（`AGPL-3.0-or-later`）](LICENSE)** 协议开源，与核心 PDF 解析依赖 `pymupdf` 的 `AGPL-3.0` 许可条款保持一致。依赖详情见 [SOURCES.md](SOURCES.md)。
+## 安全边界与开源协议
+- 默认仅执行内置安全配方（`builtin:*`），`check --spec` 不导入外部脚本；外部 `script:` 需显式传入 `--allow-external-scripts --trusted-root <dir>`，且为**同进程执行**（非 OS 容器沙箱）。
+- 采用 **[GNU AGPL v3.0 or later（`AGPL-3.0-or-later`）](LICENSE)** 协议开源，与核心依赖 `pymupdf` 保持一致。详见 [SOURCES.md](SOURCES.md) 与 [CHANGELOG.md](CHANGELOG.md)。

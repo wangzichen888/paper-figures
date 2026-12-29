@@ -651,6 +651,37 @@ def _check_svg(path: Path, min_width_mm: float, min_font_pt: float) -> list[Chec
     return checks
 
 
+def check_grayscale_contrast(png_path: str | Path, min_spread: float = 25.0) -> Check:
+    """Measure foreground luminance spread when a PNG is converted to grayscale print."""
+    import numpy as np
+    from PIL import Image
+
+    p = Path(png_path)
+    if not p.is_file():
+        return Check("FAIL", f"{p.name} grayscale", f"missing file: {p}", file=str(p), rule="figure.png.grayscale_contrast")
+    try:
+        arr = np.asarray(Image.open(p).convert("L"), dtype=float)
+    except Exception as exc:
+        return Check("FAIL", f"{p.name} grayscale", str(exc), file=str(p), rule="figure.png.grayscale_contrast")
+
+    fg = arr[arr < 245.0]
+    if fg.size < 20:
+        return Check(
+            "UNKNOWN", f"{p.name} grayscale", "insufficient foreground pixels",
+            file=str(p), rule="figure.png.grayscale_contrast", coverage="unverified",
+        )
+    p10, p90 = float(np.percentile(fg, 10)), float(np.percentile(fg, 90))
+    spread = p90 - p10
+    status = "PASS" if spread >= min_spread else "WARN"
+    return Check(
+        status,
+        f"{p.name} grayscale",
+        f"luminance spread p90-p10 = {spread:.1f} (min {min_spread:.0f}; p10={p10:.0f}, p90={p90:.0f})",
+        file=str(p),
+        rule="figure.png.grayscale_contrast",
+    )
+
+
 def check_figure(
     path: str | Path,
     min_width_mm: float = 70.0,

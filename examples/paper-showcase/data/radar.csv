@@ -1,0 +1,7 @@
+metric,Baseline,Tuned,Proposed
+Accuracy,68,78,89
+Latency,74,69,85
+Robustness,61,72,86
+Calibration,58,74,84
+Reasoning,64,77,91
+Safety,72,79,88

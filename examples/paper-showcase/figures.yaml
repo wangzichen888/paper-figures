@@ -1,0 +1,137 @@
+# End-to-end synthetic AI / modeling paper showcase for `paper-figures v0.3.0`.
+# Build with:
+#   paper-figures build --spec examples/paper-showcase/figures.yaml --out build/showcase --venue nature --svg --strict-glyphs
+# Audit with:
+#   paper-figures check --dir build/showcase --report build/showcase/qa_report.md --strict
+
+figures:
+  - id: Fig1_Ablation
+    claim: Proposed (Full) consistently outperforms baseline and partial ablations across all three benchmarks.
+    evidence_type: comparison
+    chart_type: grouped_bar
+    builder: builtin:bar_grouped
+    data: data/ablation.csv
+    section: "4.1"
+    first_reference: "Section 4.1"
+    status: final
+    caption_status: draft
+    outputs: [pdf, png, svg]
+    caption: "Ablation comparison across GSM8K, MATH, and BBH (synthetic benchmark data). Bars show mean score (%) with illustrative +/- error bars; Proposed (Full) leads every suite."
+    params:
+      ylabel: "Score (%)"
+      title: "Full pipeline outperforms every ablation across 3 benchmarks"
+      subtitle: "Synthetic scores (%) with illustrative error bars; n = [TBD]"
+      highlight: "Proposed (Full)"
+      height_mm: 78
+
+  - id: Fig2_Pareto
+    claim: Proposed variants define the latency-accuracy Pareto frontier.
+    evidence_type: relationship
+    chart_type: scatter_pareto
+    builder: builtin:scatter_reg
+    data: data/pareto.csv
+    section: "4.2"
+    first_reference: "Section 4.2"
+    status: final
+    caption_status: draft
+    outputs: [pdf, png, svg]
+    caption: "Accuracy versus inference latency trade-off (synthetic data). Dashed line marks the min-latency, max-accuracy Pareto frontier dominated by Proposed models."
+    params:
+      xlabel: "Latency (ms / query)"
+      ylabel: "Accuracy (%)"
+      title: "Proposed models dominate the accuracy-latency Pareto frontier"
+      subtitle: "Dashed envelope connects non-dominated operating points (synthetic)"
+      regression: false
+      pareto: min_x_max_y
+      highlight_label: "Ours-7B"
+      legend_loc: lower right
+      height_mm: 80
+
+  - id: Fig3_Summary_2x2
+    claim: Combined 2x2 experimental evidence summary (ablation, correlation, ROC/AUC, Pareto).
+    evidence_type: comparison
+    chart_type: composite_2x2
+    builder: builtin:composite
+    data_mode: none
+    panels: 4
+    section: "4.3"
+    first_reference: "Section 4.3"
+    status: final
+    caption_status: draft
+    outputs: [pdf, png, svg]
+    caption: "Four-panel synthetic experimental summary: (a) ablation scores, (b) metric correlation matrix, (c) ROC curves with AUC, and (d) accuracy-latency Pareto frontier."
+    params:
+      nrows: 2
+      ncols: 2
+      height_mm: 146
+      title: "Summary of Experimental Results (Synthetic Showcase)"
+      left: 0.08
+      right: 0.96
+      top: 0.85
+      bottom: 0.09
+      wspace: 0.34
+      hspace: 0.56
+      panels:
+        - label: "(a)"
+          title: "Ablation Scores"
+          builder: builtin:bar_grouped
+          data: data/ablation.csv
+          params:
+            ylabel: "Score (%)"
+            highlight: "Proposed (Full)"
+            show_values: false
+            legend_loc: upper left
+            legend_ncol: 2
+            ylim: [0, 114]
+        - label: "(b)"
+          title: "Metric Correlations"
+          builder: builtin:heatmap
+          data: data/corr.csv
+          params:
+            diverging: true
+            center: 0.0
+            vmin: -1.0
+            vmax: 1.0
+            mask_upper: true
+            rotate_xticks: true
+            colorbar_label: "r"
+        - label: "(c)"
+          title: "ROC Curves & AUC"
+          builder: builtin:cdf_roc
+          data: data/roc.csv
+          params:
+            mode: roc
+            highlight: "Proposed"
+            show_youden: true
+        - label: "(d)"
+          title: "Accuracy vs Latency"
+          builder: builtin:scatter_reg
+          data: data/pareto.csv
+          params:
+            xlabel: "Latency (ms)"
+            ylabel: "Accuracy (%)"
+            regression: false
+            pareto: min_x_max_y
+            highlight_label: "Ours-7B"
+            legend_loc: lower right
+
+  - id: Fig4_Radar
+    claim: Multi-dimensional capability profile comparing Baseline, Tuned, and Proposed.
+    evidence_type: comparison
+    chart_type: radar
+    builder: builtin:radar
+    data: data/radar.csv
+    section: "4.4"
+    first_reference: "Section 4.4"
+    status: final
+    caption_status: draft
+    outputs: [pdf, png, svg]
+    caption: "Normalized six-axis capability comparison (0-100 synthetic index) across Accuracy, Latency, Robustness, Calibration, Reasoning, and Safety."
+    params:
+      vmin: 0
+      vmax: 100
+      highlight: "Proposed"
+      title: "Balanced gains across six capability axes"
+      subtitle: "Normalized 0-100 synthetic score"
+      width_mm: 122
+      height_mm: 92
