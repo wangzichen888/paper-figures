@@ -1,6 +1,6 @@
 # paper-figures Gallery (19 Synthetic Examples)
 
-All figures below are generated deterministically from purely synthetic data using `paper-figures v0.3.0`:
+All figures below are generated deterministically from purely synthetic data using `paper-figures v0.3.1`:
 
 ```bash
 python tools/render_gallery.py --out build/gallery
@@ -8,7 +8,7 @@ python tools/render_gallery.py --out build/gallery
 
 ## Hero Showcase
 
-| Default Matplotlib vs. `paper-figures v0.3.0` | Five Built-in Themes |
+| Default Matplotlib vs. `paper-figures v0.3.1` | Five Built-in Themes |
 | :---: | :---: |
 | ![Hero Comparison](gallery/hero-comparison.png) | ![Five Themes](gallery/themes-5.png) |
 
@@ -28,10 +28,10 @@ python tools/render_gallery.py --out build/gallery
 | **F10** | ![F10](gallery/F10.png) | 5-node workflow diagram | `builtin:flow` | Role-tinted rounded cards & edge-to-edge arrows |
 | **F11** | ![F11](gallery/F11.png) | 2×2 manuscript composite | `layout.grid` | Distinct `(a)`–`(d)` panel labels & balanced spacing |
 | **F12** | ![F12](gallery/F12.png) | Crossing dual-series trend | `builtin:multi_trend` | Color + linestyle + marker + crossing callout |
-| **F13** | ![F13](gallery/F13.png) | Ablation grouped bar + brackets | `builtin:bar_grouped` | Progressive slate comparators, coral highlight, `***` brackets |
-| **F14** | ![F14](gallery/F14.png) | Accuracy vs. latency Pareto | `builtin:scatter_reg` | Pareto frontier envelope + white-haloed nudged labels |
-| **F15** | ![F15](gallery/F15.png) | Diverging correlation heatmap | `builtin:heatmap` | Zero-centered `RdBu_r`, masked upper triangle |
-| **F16** | ![F16](gallery/F16.png) | 6-axis capability radar | `builtin:radar` | Non-overlapping accent + dual encoding |
-| **F17** | ![F17](gallery/F17.png) | 100% stacked latency breakdown | `builtin:stacked_bar` | Luminance-aware inside `%` labels |
-| **F18** | ![F18](gallery/F18.png) | ROC curves + AUC + Youden | `builtin:cdf_roc` | Exact trapezoidal AUC + Youden callout |
-| **F19** | ![F19](gallery/F19.png) | Declarative 2×2 YAML composite | `builtin:composite` | Built purely from `examples/paper-showcase/figures.yaml` |
+| **F13** | ![F13](gallery/F13.png) | Ablation grouped bar + delta brackets | `builtin:bar_grouped` | Progressive slate comparators, coral highlight, verifiable `+pp` brackets |
+| **F14** | ![F14](gallery/F14.png) | Accuracy vs. latency Pareto | `builtin:scatter_reg` | Order-invariant Pareto frontier + auto-flipped labels |
+| **F15** | ![F15](gallery/F15.png) | Diverging correlation heatmap | `builtin:heatmap` | Zero-centered `RdBu_r`, masked upper triangle, vector cells |
+| **F16** | ![F16](gallery/F16.png) | 6-axis capability radar | `builtin:radar` | 0–100 normalized index (higher = better on all axes) |
+| **F17** | ![F17](gallery/F17.png) | 100% stacked latency breakdown | `builtin:stacked_bar` | Verification grows 8%→28% (Decode remains 34–58%) |
+| **F18** | ![F18](gallery/F18.png) | ROC curves + AUC + Youden | `builtin:cdf_roc` | Validated ROC + trapezoidal AUC + non-occluding Youden callout |
+| **F19** | ![F19](gallery/F19.png) | Declarative 2×2 YAML composite | `builtin:composite` | Built purely from `examples/paper-showcase/figures.yaml` (100% vector PDF/SVG) |

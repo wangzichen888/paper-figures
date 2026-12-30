@@ -1,6 +1,8 @@
 """Trend, uncertainty band, and multi-series plots (P1-07, P0-08, VIS-03, VIS-06)."""
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 
 from ..style import WIDTH_FULL_MM, get_theme_spec, layout_metrics, set_title_block
@@ -39,6 +41,8 @@ def line_with_band(
     peak_label_fmt: str = "Peak: {y:.2f} (x={x:g})",
     show_sparse_markers: bool = True,
     discrete_xticks: bool = False,
+    log_x: bool = False,
+    log_y: bool = False,
 ):
     """Plot a central trend line with optional uncertainty band.
 
@@ -84,6 +88,14 @@ def line_with_band(
             or np.any(y_arr[valid_mask] > hi_arr[valid_mask])
         ):
             raise ValueError("y must lie inside [low, high]")
+
+    if log_x and np.any(x_arr <= 0):
+        raise ValueError("log_x=True requires all x values to be strictly positive (> 0)")
+    if log_y:
+        if np.any(y_arr[valid_mask] <= 0):
+            raise ValueError("log_y=True requires all y values to be strictly positive (> 0)")
+        if has_band and (np.any(lo_arr[valid_mask] <= 0) or np.any(hi_arr[valid_mask] <= 0)):
+            raise ValueError("log_y=True requires band low and high values to be strictly positive (> 0)")
 
     ax.grid(axis="y", color=ts["grid"], ls=ts["grid_ls"], lw=0.55, alpha=ts["grid_alpha"], zorder=0)
     ax.set_axisbelow(True)
@@ -131,7 +143,11 @@ def line_with_band(
                 ax.plot(sx, sy, **plot_kw)
         first_label = None
 
-    if discrete_xticks or (len(x_arr) <= 8 and np.allclose(x_arr, np.round(x_arr))):
+    if log_x:
+        ax.set_xscale("log")
+        if len(x_arr) > 1:
+            ax.set_xlim(float(x_arr[0]) / 1.12, float(x_arr[-1]) * 1.12)
+    elif discrete_xticks or (len(x_arr) <= 8 and np.allclose(x_arr, np.round(x_arr))):
         ax.set_xticks(x_arr)
         ax.set_xticklabels([f"{val:g}" for val in x_arr], fontsize=lm["tick"])
         if len(x_arr) > 1:
@@ -147,8 +163,12 @@ def line_with_band(
     else:
         y_lo = float(np.min(y_vals))
         y_hi = float(np.max(y_vals))
-    yspan = max(y_hi - y_lo, 0.5)
-    ax.set_ylim(y_lo - 0.14 * yspan, y_hi + (0.30 if highlight_peak else 0.16) * yspan)
+    if log_y:
+        ax.set_yscale("log")
+        ax.set_ylim(y_lo / 1.18, y_hi * (1.45 if highlight_peak else 1.22))
+    else:
+        yspan = max(y_hi - y_lo, 0.5)
+        ax.set_ylim(y_lo - 0.14 * yspan, y_hi + (0.30 if highlight_peak else 0.16) * yspan)
 
     if highlight_peak:
         valid_indices = np.where(valid_mask)[0]
@@ -183,12 +203,16 @@ def multi_line_plot(
     crossing_xy: tuple[float, float] | None = None,
     legend_loc: str = "upper left",
     direct_labels: bool = False,
+    log_x: bool = False,
+    log_y: bool = False,
 ):
     """Multi-series line chart with redundant color + linestyle + marker encoding (VIS-06, F12)."""
     ts = get_theme_spec()
     fig_w = ax.figure.get_size_inches()[0] * 25.4 if ax.figure else WIDTH_FULL_MM
     lm = layout_metrics(fig_w)
     x_arr = as_float(x, "x", allow_nan=False)
+    if log_x and np.any(x_arr <= 0):
+        raise ValueError("log_x=True requires all x values to be strictly positive (> 0)")
 
     ax.grid(axis="y", color=ts["grid"], ls=ts["grid_ls"], lw=0.55, alpha=ts["grid_alpha"], zorder=0)
     ax.set_axisbelow(True)
@@ -197,6 +221,9 @@ def multi_line_plot(
     for idx, (name, ys) in enumerate(series.items()):
         y_arr = as_float(ys, name, allow_nan=True)
         same_length(x=x_arr, y=y_arr)
+        valid_i = np.where(np.isfinite(y_arr))[0]
+        if log_y and valid_i.size > 0 and np.any(y_arr[valid_i] <= 0):
+            raise ValueError(f"log_y=True requires all finite y values in series {name!r} to be > 0")
         color = ts["series"][idx % len(ts["series"])]
         ls = ts["linestyles"][idx % len(ts["linestyles"])]
         mk = ts["markers"][idx % len(ts["markers"])]
@@ -235,9 +262,13 @@ def multi_line_plot(
                 zorder=9,
             )
 
-    if len(x_arr) <= 8 and np.allclose(x_arr, np.round(x_arr)):
+    if log_x:
+        ax.set_xscale("log")
+    elif len(x_arr) <= 8 and np.allclose(x_arr, np.round(x_arr)):
         ax.set_xticks(x_arr)
         ax.set_xticklabels([f"{v:g}" for v in x_arr], fontsize=lm["tick"])
+    if log_y:
+        ax.set_yscale("log")
     ax.tick_params(axis="both", labelsize=lm["tick"], colors=ts["axis"])
     ax.set_xlabel(xlabel, fontsize=lm["label"], color=ts["ink"])
     ax.set_ylabel(ylabel, fontsize=lm["label"], color=ts["ink"])

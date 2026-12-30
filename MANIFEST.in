@@ -7,6 +7,7 @@ include .gitignore
 recursive-include tools *.py
 recursive-include tests *.py
 recursive-include docs *
+recursive-include examples *
 recursive-include skills *
 recursive-include .github *
 global-exclude __pycache__ *.py[co] .DS_Store

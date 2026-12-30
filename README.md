@@ -3,13 +3,13 @@
 [![CI](https://github.com/wangzichen888/paper-figures/actions/workflows/ci.yml/badge.svg)](https://github.com/wangzichen888/paper-figures/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](LICENSE)
-[![Release v0.3.0](https://img.shields.io/badge/Release-v0.3.0-00A087.svg)](https://github.com/wangzichen888/paper-figures/releases)
+[![Release v0.3.1](https://img.shields.io/badge/Release-v0.3.1-00A087.svg)](https://github.com/wangzichen888/paper-figures/releases)
 
 English | **[简体中文](README_zh.md)**
 
 A standalone, manifest-driven toolkit and **Agent Skill** for **publication-grade academic & competition paper figures** — combining **12 pure Matplotlib + NumPy recipes**, **5 cohesive themes**, **7 venue presets (`--venue`)**, **declarative multi-panel composites (`builtin:composite`)**, **portable SHA-256 registries**, and **one-command PDF/PNG/SVG/DOCX QA audit reports**.
 
-![Default Matplotlib vs paper-figures v0.3.0](docs/gallery/hero-comparison.png)
+![Default Matplotlib vs paper-figures v0.3.1](docs/gallery/hero-comparison.png)
 
 ### Shortest Reproducible Command
 ```bash
@@ -59,27 +59,42 @@ Browse all 19 reproducible synthetic figures (`F01`–`F19`) in **[docs/GALLERY.
 
 ## Quick Start
 
-### 1. Install
+> **Distribution note**: `paper-figures` is currently distributed via GitHub source / release wheel & sdist (not yet published on PyPI). The **wheel** provides the Python package & `paper-figures` CLI; the **sdist / repository** additionally includes `examples/paper-showcase/`, `tools/render_gallery.py`, `docs/`, `tests/`, and `skills/paper-figures/`.
+
+### 1. Install & Run Showcase (Same Virtual Environment)
+
+**macOS / Linux (bash):**
 ```bash
-# macOS / Linux (bash)
+git clone https://github.com/wangzichen888/paper-figures.git
+cd paper-figures
 python3 -m venv .venv
 .venv/bin/python -m pip install -e ".[docx]"
-
-# Windows (PowerShell)
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[docx]"
+.venv/bin/paper-figures check --spec examples/paper-showcase/figures.yaml --strict
+.venv/bin/paper-figures build --spec examples/paper-showcase/figures.yaml --out build/showcase --venue nature --svg --strict-glyphs
+.venv/bin/paper-figures check --dir build/showcase --report build/showcase/qa_report.md --strict
 ```
 
-### 2. Build the 4-Figure Paper Showcase & Generate a QA Report
+**Windows (PowerShell):**
+```powershell
+git clone https://github.com/wangzichen888/paper-figures.git
+cd paper-figures
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[docx]"
+.\.venv\Scripts\paper-figures.exe check --spec examples/paper-showcase/figures.yaml --strict
+.\.venv\Scripts\paper-figures.exe build --spec examples/paper-showcase/figures.yaml --out build/showcase --venue nature --svg --strict-glyphs
+.\.venv\Scripts\paper-figures.exe check --dir build/showcase --report build/showcase/qa_report.md --strict
+```
+
+### 2. Audit Existing Figures Only (No Manifest Required)
 ```bash
-paper-figures check --spec examples/paper-showcase/figures.yaml --strict
-paper-figures build --spec examples/paper-showcase/figures.yaml --out build/showcase --venue nature --svg --strict-glyphs
-paper-figures check --dir build/showcase --report build/showcase/qa_report.md
+# Check existing PDF/PNG/SVG figures or a manuscript PDF/DOCX directly
+.venv/bin/paper-figures check --figure path/to/fig.pdf --figure path/to/fig.png --strict --json
+.venv/bin/paper-figures check --paper manuscript.pdf --docx manuscript.docx --strict --json
 ```
 
 ### 3. Reproduce the Full 19-Figure Gallery
 ```bash
-python tools/render_gallery.py --out build/gallery
+.venv/bin/python tools/render_gallery.py --out build/gallery
 ```
 
 ---
@@ -129,4 +144,4 @@ python tools/privacy_scan.py --target . --ignore-dev-dirs --json
 - External `script:` builders require explicit `--allow-external-scripts --trusted-root <dir>` and execute **in-process** (path whitelist + symlink/junction checks, **not** an OS container sandbox).
 
 ## License
-Licensed under **[GNU AGPL v3.0 or later (`AGPL-3.0-or-later`)](LICENSE)** — aligned with the `AGPL-3.0` license option of our `pymupdf` dependency. See [SOURCES.md](SOURCES.md).
+`paper-figures` itself is licensed under **[GNU AGPL v3.0 or later (`AGPL-3.0-or-later`)](LICENSE)**. Its `pymupdf` dependency is independently dual-licensed by Artifex (AGPL-3.0 or commercial); replacing `pymupdf` or purchasing a `pymupdf` commercial license does not change the license of `paper-figures`. See [SOURCES.md](SOURCES.md).

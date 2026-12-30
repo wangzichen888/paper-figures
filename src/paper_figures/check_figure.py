@@ -251,6 +251,7 @@ def _check_pdf(
     min_width_mm: float,
     min_font_pt: float,
     require_vector: bool,
+    min_dpi: float = 300.0,
 ) -> list[Check]:
     import pymupdf
 
@@ -275,19 +276,41 @@ def _check_pdf(
             imgs = images_with_dpi(page)
             drawings = len(page.get_drawings())
             kind = "vector" if not imgs else ("mixed" if drawings > 0 else "raster")
-            if imgs and require_vector:
-                checks.append(Check(
-                    "WARN",
-                    f"{path.name} p{page.number + 1} vector",
-                    f"{kind}: {len(imgs)} raster image(s) (e.g. {imgs[0]['width_mm']}x{imgs[0]['height_mm']} mm, "
-                    f"eff DPI {imgs[0]['effective_dpi_x']}x{imgs[0]['effective_dpi_y']})",
-                    file=str(path), location=loc, rule="figure.pdf.vector",
-                ))
+            if imgs:
+                low_dpi = [
+                    im for im in imgs
+                    if min(im["effective_dpi_x"], im["effective_dpi_y"]) < min_dpi
+                ]
+                if require_vector:
+                    checks.append(Check(
+                        "WARN",
+                        f"{path.name} p{page.number + 1} vector",
+                        f"{kind}: {len(imgs)} raster image(s) (e.g. {imgs[0]['width_mm']}x{imgs[0]['height_mm']} mm, "
+                        f"eff DPI {imgs[0]['effective_dpi_x']}x{imgs[0]['effective_dpi_y']})",
+                        file=str(path), location=loc, rule="figure.pdf.vector",
+                    ))
+                else:
+                    checks.append(Check(
+                        "PASS",
+                        f"{path.name} p{page.number + 1} vector",
+                        f"{kind}: {len(imgs)} raster image(s)",
+                        file=str(path), location=loc, rule="figure.pdf.vector",
+                    ))
+                if low_dpi:
+                    worst = min(low_dpi, key=lambda im: min(im["effective_dpi_x"], im["effective_dpi_y"]))
+                    checks.append(Check(
+                        "WARN",
+                        f"{path.name} p{page.number + 1} raster dpi",
+                        f"{len(low_dpi)} embedded raster(s) below {min_dpi:.0f} DPI "
+                        f"(lowest: {worst['effective_dpi_x']}x{worst['effective_dpi_y']} DPI at "
+                        f"{worst['width_mm']}x{worst['height_mm']} mm)",
+                        file=str(path), location=loc, rule="figure.pdf.raster_dpi",
+                    ))
             else:
                 checks.append(Check(
                     "PASS",
                     f"{path.name} p{page.number + 1} vector",
-                    f"{kind}: {len(imgs)} raster image(s)",
+                    f"{kind}: 0 raster image(s)",
                     file=str(path), location=loc, rule="figure.pdf.vector",
                 ))
 
@@ -457,6 +480,9 @@ def _check_png(
                 else "white border background",
                 file=str(path), rule="figure.png.background_color",
             ))
+
+    # P1-06: Include grayscale luminance-spread check directly in single-figure PNG check
+    checks.append(check_grayscale_contrast(path))
     return checks
 
 
@@ -652,7 +678,11 @@ def _check_svg(path: Path, min_width_mm: float, min_font_pt: float) -> list[Chec
 
 
 def check_grayscale_contrast(png_path: str | Path, min_spread: float = 25.0) -> Check:
-    """Measure foreground luminance spread when a PNG is converted to grayscale print."""
+    """Measure global foreground luminance spread (p90-p10) when converted to grayscale.
+
+    Note: This checks overall foreground luminance span only; it does NOT prove
+    individual data series are distinguishable from each other in grayscale print.
+    """
     import numpy as np
     from PIL import Image
 
@@ -676,7 +706,8 @@ def check_grayscale_contrast(png_path: str | Path, min_spread: float = 25.0) -> 
     return Check(
         status,
         f"{p.name} grayscale",
-        f"luminance spread p90-p10 = {spread:.1f} (min {min_spread:.0f}; p10={p10:.0f}, p90={p90:.0f})",
+        f"global foreground luminance spread p90-p10 = {spread:.1f} "
+        f"(min {min_spread:.0f}; p10={p10:.0f}, p90={p90:.0f}; does not verify per-series separability)",
         file=str(p),
         rule="figure.png.grayscale_contrast",
     )
@@ -696,7 +727,7 @@ def check_figure(
         return [Check("FAIL", f"figure {p.name}", f"missing file: {p}", file=str(p), rule="figure.missing")]
     suf = p.suffix.lower()
     if suf == ".pdf":
-        return _check_pdf(p, min_width_mm, min_font_pt, require_vector)
+        return _check_pdf(p, min_width_mm, min_font_pt, require_vector, min_dpi=min_dpi)
     if suf == ".png":
         return _check_png(p, min_width_mm, min_dpi=min_dpi, target_width_mm=target_width_mm)
     if suf == ".svg":

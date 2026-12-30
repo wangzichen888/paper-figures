@@ -1,7 +1,7 @@
 """paper-figures: manifest-driven academic figure builder and QA checker."""
 from __future__ import annotations
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 from .checks import Check, exit_code_for, worst_status
 

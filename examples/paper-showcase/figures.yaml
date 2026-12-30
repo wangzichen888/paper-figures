@@ -1,4 +1,6 @@
-# End-to-end synthetic AI / modeling paper showcase for `paper-figures v0.3.0`.
+# End-to-end synthetic AI / modeling paper showcase for `paper-figures v0.3.1`.
+# Note: `status: final` enforces strict build export checks, while `caption_status: draft`
+# marks captions that still contain illustrative/TBD placeholders for human confirmation.
 # Build with:
 #   paper-figures build --spec examples/paper-showcase/figures.yaml --out build/showcase --venue nature --svg --strict-glyphs
 # Audit with:
@@ -126,12 +128,12 @@ figures:
     status: final
     caption_status: draft
     outputs: [pdf, png, svg]
-    caption: "Normalized six-axis capability comparison (0-100 synthetic index) across Accuracy, Latency, Robustness, Calibration, Reasoning, and Safety."
+    caption: "Normalized six-axis capability comparison (0-100 synthetic index, higher = better on all axes including speed-normalized Latency) across Accuracy, Latency, Robustness, Calibration, Reasoning, and Safety."
     params:
       vmin: 0
       vmax: 100
       highlight: "Proposed"
       title: "Balanced gains across six capability axes"
-      subtitle: "Normalized 0-100 synthetic score"
+      subtitle: "Normalized 0-100 synthetic index (higher = better on all axes)"
       width_mm: 122
       height_mm: 92

@@ -267,30 +267,61 @@ def parse_captions(
     return labels
 
 
+def _join_hyphenated_breaks(text: str) -> tuple[str, list[int]]:
+    """Join English word hyphenations across line breaks (e.g. ``Fig-\\nure 2`` -> ``Figure 2``)
+    while returning an index map from normalized character positions back to original offsets.
+    """
+    out_chars: list[str] = []
+    idx_map: list[int] = []
+    n = len(text)
+    i = 0
+    while i < n:
+        if (
+            text[i] == "-"
+            and i > 0
+            and text[i - 1].isalpha()
+            and i + 1 < n
+            and text[i + 1] in {"\n", "\r"}
+        ):
+            j = i + 1
+            while j < n and text[j] in {"\r", "\n", " ", "\t"}:
+                j += 1
+            if j < n and text[j].islower():
+                i = j
+                continue
+        out_chars.append(text[i])
+        idx_map.append(i)
+        i += 1
+    return "".join(out_chars), idx_map
+
+
 def parse_references(text: str, page: int | None = None) -> list[Label]:
     """Return every figure/table reference in text, expanding ranges/lists safely."""
+    norm_text, idx_map = _join_hyphenated_breaks(text)
     labels: list[Label] = []
-    for match in _REF_GROUP_RE.finditer(text):
+    for match in _REF_GROUP_RE.finditer(norm_text):
         raw_kind = match.group("kind")
         kind = canonical_kind(raw_kind)
         if kind not in {"figure", "table"}:
             continue
-        if _is_external_reference(text, match.start()):
+        if _is_external_reference(norm_text, match.start()):
             continue
         is_plural = raw_kind.rstrip(".").lower().endswith("s")
         numbers = _expand_num_list(match.group("nums"), is_plural=is_plural)
         if not numbers:
             continue
-        end = _line_end(text, match.start())
-        line = text[match.start():end].strip()
+        orig_start = idx_map[match.start()] if match.start() < len(idx_map) else len(text)
+        orig_end = (idx_map[match.end() - 1] + 1) if match.end() > 0 and (match.end() - 1) < len(idx_map) else orig_start
+        end = _line_end(text, orig_start)
+        line = text[orig_start:end].strip()
         for num in numbers:
             labels.append(
                 Label(
                     kind=kind,
                     number=num,
                     raw=match.group(0).strip(),
-                    start=match.start(),
-                    end=match.end(),
+                    start=orig_start,
+                    end=orig_end,
                     line=line,
                     page=page,
                 )
@@ -387,9 +418,25 @@ def text_spans(page) -> Iterator[dict]:
 
 def font_report(page) -> list[dict]:
     rows = []
+    doc = getattr(page, "parent", None)
     for font in page.get_fonts(full=True):
         xref, ext, ftype, basefont, name, encoding = font[:6]
         is_replacement = "lastresort" in str(basefont).lower() or "tofu" in str(basefont).lower()
+        embedded = ext not in {"n/a", ""}
+        type3_charprocs = False
+        embed_status = "embedded" if embedded else "unembedded"
+        if not embedded and str(ftype).lower() == "type3":
+            if doc is not None and isinstance(xref, int) and xref > 0:
+                try:
+                    obj_str = doc.xref_object(xref, compressed=False)
+                    if "/CharProcs" in obj_str:
+                        embedded = True
+                        type3_charprocs = True
+                        embed_status = "type3_charprocs"
+                except Exception:
+                    embed_status = "unknown"
+            else:
+                embed_status = "unknown"
         rows.append({
             "xref": xref,
             "ext": ext,
@@ -397,7 +444,9 @@ def font_report(page) -> list[dict]:
             "basefont": basefont,
             "name": name,
             "encoding": encoding,
-            "embedded": ext not in {"n/a", ""},
+            "embedded": embedded,
+            "type3_charprocs": type3_charprocs,
+            "embed_status": embed_status,
             "replacement": is_replacement,
         })
     return rows

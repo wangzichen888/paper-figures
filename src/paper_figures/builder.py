@@ -18,6 +18,7 @@ import numpy
 
 from .builtins import BUILTIN_REGISTRY
 from .check_figure import classify_figure_content
+from .contracts import validate_builtin_csv
 from .registry import (
     REQUIRED_OWNERSHIP_COLUMNS,
     read_registry_with_header,
@@ -30,7 +31,7 @@ from .registry import (
 from .spec import FigureSpec, SpecError, load_specs, resolve_data_path
 from .style import FigureStyle, _output_with_ext, load_style, save_figure, use_style
 
-_PACKAGE_VERSION = "0.3.0"
+_PACKAGE_VERSION = "0.3.1"
 
 
 def _package_source_digest() -> str:
@@ -286,6 +287,9 @@ def _validate_target_paths(
     cli_svg: bool,
     reg_exists: bool,
     managed_map: dict[str, tuple[str, str, str]],
+    *,
+    retire_removed: bool = False,
+    existing_rows: list[dict[str, str]] | None = None,
 ) -> list[Path]:
     """Pre-check ALL output paths & stale removals BEFORE creating/writing anything."""
     if _is_reparse_or_symlink(out_dir):
@@ -336,6 +340,27 @@ def _validate_target_paths(
                     )
                     planned_stale.append(old_file)
             # If unmanaged / not owned by this spec in registry, leave it untouched (never delete!)
+
+    # P1-05: On full builds, cleanly retire unmodified artifacts belonging to figures
+    # removed from figures.yaml so they do not become orphaned unmanaged blockers.
+    if retire_removed and reg_exists and existing_rows:
+        active_ids = {s.id for s in specs}
+        for row in existing_rows:
+            old_id = (row.get("fig_id") or "").strip()
+            if not old_id or old_id in active_ids:
+                continue
+            for ext in ("pdf", "png", "svg"):
+                rel_val = (row.get(f"output_{ext}") or "").strip()
+                if not rel_val:
+                    continue
+                old_file = resolve_registry_path(rel_val, registry_path)
+                if not os.path.lexists(old_file):
+                    continue
+                _verify_file_writable_by_owner(
+                    old_file, old_id, ext, reg_exists, managed_map, action="remove retired"
+                )
+                if old_file not in planned_stale:
+                    planned_stale.append(old_file)
     return planned_stale
 
 
@@ -398,14 +423,20 @@ def build_from_spec(
     # Resolve style early so invalid profile/theme/venue fails before creating output directories
     preview_style = load_style(profile=profile, lang=lang, theme=theme, venue=venue)
 
-    # Pre-validate ALL data files, composite panels & external scripts BEFORE touching disk
+    # Pre-validate ALL data files, composite panels, CSV contracts & external scripts BEFORE touching disk
     resolved_data_map: dict[str, Path | None] = {}
     for spec in selected:
-        resolved_data_map[spec.id] = resolve_data_path(spec, spec_p)
+        dpath = resolve_data_path(spec, spec_p)
+        resolved_data_map[spec.id] = dpath
         if spec.builder == "builtin:composite":
             from .spec import resolve_composite_panel_data
             for pi, panel in enumerate(spec.params.get("panels", [])):
-                resolve_composite_panel_data(panel, spec_p, spec.id, pi)
+                sub_dpath = resolve_composite_panel_data(panel, spec_p, spec.id, pi)
+                sub_b = str(panel.get("builder", ""))
+                if sub_dpath is not None:
+                    validate_builtin_csv(sub_b, sub_dpath, dict(panel.get("params") or {}), f"{spec.id}.panels[{pi}]")
+        elif spec.builder.startswith("builtin:") and dpath is not None:
+            validate_builtin_csv(spec.builder, dpath, spec.params, spec.id)
         if spec.builder.startswith("script:"):
             _resolve_external_script(spec, spec_p, allow_external_scripts, tr_root)
 
@@ -414,6 +445,8 @@ def build_from_spec(
     planned_stale = _validate_target_paths(
         selected, out_p, reg_p, preview_style, cli_svg=svg,
         reg_exists=reg_exists, managed_map=managed_map,
+        retire_removed=(not bool(only)),
+        existing_rows=existing_rows,
     )
 
     out_dir_existed = out_p.exists()
@@ -431,7 +464,32 @@ def build_from_spec(
     try:
         for spec in selected:
             data_path = resolved_data_map[spec.id]
-            input_hash = sha256_file(data_path) if data_path else ""
+            panel_inputs_json = ""
+            data_source_val = spec.data
+            if spec.builder == "builtin:composite":
+                from .spec import resolve_composite_panel_data
+                spec_root = spec_p.resolve().parent
+                panel_entries = []
+                rel_sources = []
+                for pi, panel in enumerate(spec.params.get("panels", [])):
+                    sub_dpath = resolve_composite_panel_data(panel, spec_p, spec.id, pi)
+                    rel_src = to_portable_relpath(sub_dpath, spec_root) if sub_dpath is not None else ""
+                    sub_hash = sha256_file(sub_dpath) if sub_dpath is not None else ""
+                    if rel_src:
+                        rel_sources.append(rel_src)
+                    panel_entries.append({
+                        "panel": pi,
+                        "label": str(panel.get("label", f"({chr(97 + pi)})")),
+                        "builder": str(panel.get("builder", "")),
+                        "data_source": rel_src,
+                        "sha256": sub_hash,
+                    })
+                panel_inputs_json = json.dumps(panel_entries, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+                input_hash = hashlib.sha256(panel_inputs_json.encode("utf-8")).hexdigest()
+                if not data_source_val and rel_sources:
+                    data_source_val = ";".join(rel_sources)
+            else:
+                input_hash = sha256_file(data_path) if data_path else ""
             builder_fn, builder_digest = _load_builder(spec, spec_p, allow_external_scripts, tr_root)
             effective_strict_glyphs = bool(strict_glyphs or spec.status == "final")
 
@@ -454,6 +512,14 @@ def build_from_spec(
                     style=active_style,
                     strict_glyphs=effective_strict_glyphs,
                 )
+                layout_audit = getattr(fig, "_pf_layout_audit", None)
+                if not isinstance(layout_audit, dict) or not layout_audit.get("verified", False):
+                    layout_status = "unverified"
+                    layout_issues_json = "[]"
+                else:
+                    l_issues = list(layout_audit.get("issues") or [])
+                    layout_status = "verified_clean" if not l_issues else f"warnings:{len(l_issues)}"
+                    layout_issues_json = json.dumps(l_issues[:20], ensure_ascii=False, separators=(",", ":"))
 
             content_kind = _detect_content_kind(staged_outputs)
             profile_tag = (
@@ -494,9 +560,10 @@ def build_from_spec(
                 "evidence_type": spec.evidence_type,
                 "chart_type": spec.chart_type,
                 "panels": str(spec.panels),
-                "data_source": spec.data,
+                "data_source": data_source_val,
                 "data_mode": spec.data_mode,
                 "input_sha256": input_hash,
+                "panel_inputs": panel_inputs_json,
                 "section": spec.section,
                 "placement": spec.placement,
                 "first_reference": spec.first_reference,
@@ -521,6 +588,8 @@ def build_from_spec(
                 "effective_width_mm": f"{eff_w_mm:.2f}",
                 "effective_height_mm": f"{eff_h_mm:.2f}",
                 "builder_digest": builder_digest,
+                "layout_status": layout_status,
+                "layout_issues": layout_issues_json,
                 "effective_params": effective_params,
                 "notes": spec.notes,
             }

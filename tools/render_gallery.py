@@ -84,9 +84,9 @@ def _render_v03_gallery(out_dir: Path, theme: str = "nature") -> None:
             errors={s: [em[(c, s)] for c in cats] for s in sers},
             ylabel="Score (%)",
             title="Full pipeline outperforms every ablation across 3 benchmarks",
-            subtitle="Synthetic scores (%) with illustrative error bars; n = [TBD]",
+            subtitle="Synthetic scores (%) with illustrative +/- error bars; n = [TBD]",
             highlight="Proposed (Full)",
-            significance_brackets=[(-0.29, 0.29, 87.5, "+17.4 pp***"), (0.71, 1.29, 60.5, "+18.9 pp***")],
+            significance_brackets=[(-0.29, 0.29, 87.5, "+17.4 pp"), (0.71, 1.29, 60.5, "+18.9 pp")],
         )
         fig.tight_layout(pad=1.0)
         save_figure(fig, out_dir / "F13", formats=("png",), png_dpi=320, style=st, strict_glyphs=False)
@@ -139,7 +139,7 @@ def _render_v03_gallery(out_dir: Path, theme: str = "nature") -> None:
             ax, metrics, r_series,
             vmin=0, vmax=100, highlight="Proposed",
             title="Balanced gains across six capability axes",
-            subtitle="Normalized 0-100 synthetic index",
+            subtitle="Normalized 0-100 synthetic index (higher = better on all axes)",
         )
         fig.subplots_adjust(left=0.09, right=0.72, top=0.73, bottom=0.10)
         save_figure(fig, out_dir / "F16", formats=("png",), png_dpi=320, style=st, strict_glyphs=False)
@@ -154,8 +154,8 @@ def _render_v03_gallery(out_dir: Path, theme: str = "nature") -> None:
         stacked_bar_plot(
             ax, st_cats, st_comps, normalize=True,
             ylabel="Latency share (%)",
-            title="Verification replaces decoding as the dominant latency share",
-            subtitle="100% normalized pipeline stage breakdown (synthetic)",
+            title="Verification grows from 8% to 28% of total latency",
+            subtitle="100% normalized pipeline stage breakdown (synthetic; Decode remains largest at 34-58%)",
         )
         fig.tight_layout(pad=1.0)
         save_figure(fig, out_dir / "F17", formats=("png",), png_dpi=320, style=st, strict_glyphs=False)
@@ -229,9 +229,9 @@ def _render_hero_comparison(out_path: Path) -> None:
                 errors={s: [em[(c, s)] for c in cats] for s in sers},
                 ylabel="Score (%)",
                 title="Full pipeline leads every benchmark",
-                subtitle="Synthetic scores (%) with error bars",
+                subtitle="Synthetic scores (%) with illustrative +/- error bars; n = [TBD]",
                 highlight="Proposed (Full)",
-                significance_brackets=[(-0.29, 0.29, 87.5, "+17.4 pp***")],
+                significance_brackets=[(-0.29, 0.29, 87.5, "+17.4 pp")],
             )
             fig.tight_layout(pad=0.9)
             save_figure(fig, t / "r1", formats=("png",), png_dpi=240, style=st, strict_glyphs=False)
@@ -271,8 +271,8 @@ def _render_hero_comparison(out_path: Path) -> None:
             f_hdr = ImageFont.truetype("arialbd.ttf", 34)
         except OSError:
             f_hdr = ImageFont.load_default()
-        draw.text((pad, 20), "Default Matplotlib", fill=(100, 116, 139), font=f_hdr)
-        draw.text((cw + pad * 2, 20), "paper-figures v0.3.0  (nature theme)", fill=(0, 114, 178), font=f_hdr)
+        draw.text((pad, 20), "Default Matplotlib (out-of-the-box defaults)", fill=(100, 116, 139), font=f_hdr)
+        draw.text((cw + pad * 2, 20), "paper-figures v0.3.1  (nature theme + recipe params)", fill=(0, 114, 178), font=f_hdr)
         for col_i, (top_im, bot_im, border) in enumerate([(l1, l2, (203, 213, 225)), (r1, r2, (0, 114, 178))]):
             ox = pad + col_i * (cw + pad)
             for row_i, im in enumerate((top_im, bot_im)):

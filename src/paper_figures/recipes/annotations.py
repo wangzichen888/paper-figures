@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from typing import Sequence
+import warnings
+
+import numpy as np
 
 from ..style import PALETTE, WIDTH_FULL_MM, get_theme_spec, layout_metrics
 
@@ -32,8 +35,28 @@ def nudge_y_positions(
     if n <= 1 or min_gap <= 0:
         return [float(v) for v in ys]
 
-    order = sorted(range(n), key=lambda i: float(ys[i]))
+    order = sorted(range(n), key=lambda i: (float(ys[i]), i))
     pos = [float(ys[i]) for i in order]
+
+    # P1-02: detect infeasible space where (n - 1) * min_gap > (hi - lo)
+    if lo is not None and hi is not None:
+        available = float(hi) - float(lo)
+        required = float(min_gap) * (n - 1)
+        if available < 0:
+            raise ValueError(f"nudge_y_positions: lo ({lo}) must be <= hi ({hi})")
+        if required > available + 1e-12:
+            warnings.warn(
+                f"nudge_y_positions: {n} labels with min_gap={min_gap:g} require span "
+                f"{required:.4g} > available [{lo:g}, {hi:g}] ({available:.4g}); "
+                "degrading to uniform spacing within bounds",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+            spread = np.linspace(float(lo), float(hi), n).tolist()
+            out = [0.0] * n
+            for rank, orig_i in enumerate(order):
+                out[orig_i] = float(spread[rank])
+            return out
 
     for _ in range(max_iter):
         moved = False

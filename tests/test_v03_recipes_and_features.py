@@ -36,7 +36,7 @@ from paper_figures.style import (
 
 
 def test_v03_version_themes_and_venues():
-    assert __version__ == "0.3.0"
+    assert __version__ == "0.3.1"
     assert {"journal", "nature", "ieee", "engineering", "competition"} == VALID_THEMES
     assert {"nature", "science", "ieee", "neurips", "icml", "mcm", "slides"} == VALID_VENUES
     st_nat = load_style(venue="nature")
@@ -140,8 +140,7 @@ def test_v03_text_overlap_detector():
 def test_v03_showcase_end_to_end_and_qa_report(tmp_path: Path):
     repo_root = Path(__file__).resolve().parent.parent
     showcase_spec = repo_root / "examples" / "paper-showcase" / "figures.yaml"
-    if not showcase_spec.is_file():
-        pytest.skip("examples/paper-showcase not present in sdist")
+    assert showcase_spec.is_file(), f"required showcase manifest missing: {showcase_spec}"
 
     out = tmp_path / "showcase_out"
     rc = cli_main(["build", "--spec", str(showcase_spec), "--out", str(out), "--venue", "nature", "--svg", "--strict-glyphs"])

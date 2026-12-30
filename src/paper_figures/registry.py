@@ -23,6 +23,7 @@ FIELDS = [
     "data_source",
     "data_mode",
     "input_sha256",
+    "panel_inputs",
     "section",
     "placement",
     "first_reference",
@@ -47,6 +48,8 @@ FIELDS = [
     "effective_width_mm",
     "effective_height_mm",
     "builder_digest",
+    "layout_status",
+    "layout_issues",
     "effective_params",
     "notes",
 ]
@@ -66,6 +69,7 @@ REQUIRED_DRAFT = ["fig_id", "claim", "evidence_type", "chart_type", "panels", "p
 REQUIRED_FINAL = REQUIRED_DRAFT + ["section", "first_reference", "caption"]
 GENERATED_KEYS = [
     "input_sha256",
+    "panel_inputs",
     "build_status",
     "content_kind",
     "outputs",
@@ -83,6 +87,8 @@ GENERATED_KEYS = [
     "effective_width_mm",
     "effective_height_mm",
     "builder_digest",
+    "layout_status",
+    "layout_issues",
     "effective_params",
 ]
 
@@ -229,7 +235,7 @@ def replace_row(rows: list[dict[str, str]], new_row: dict[str, str]) -> list[dic
     return out
 
 
-def check_registry(path: str | Path) -> list[Check]:
+def check_registry(path: str | Path, *, spec_path: str | Path | None = None) -> list[Check]:
     path = Path(path)
     if not path.exists():
         return [Check("FAIL", "registry", f"missing {path}", file=str(path), rule="registry.missing")]
@@ -450,4 +456,67 @@ def check_registry(path: str | Path) -> list[Check]:
         file=str(path),
         rule="registry.output_collisions",
     ))
+
+    if spec_path is not None:
+        import json as _json
+        spec_root = Path(spec_path).resolve().parent
+        for row in rows:
+            fid = (row.get("fig_id") or "").strip()
+            p_raw = (row.get("panel_inputs") or "").strip()
+            rec_hash = (row.get("input_sha256") or "").strip()
+            if p_raw:
+                try:
+                    entries = _json.loads(p_raw)
+                except Exception as exc:
+                    checks.append(Check(
+                        "FAIL", f"{fid} panel_inputs", f"invalid JSON: {exc}",
+                        file=str(path), location=fid, rule="registry.input_verify",
+                    ))
+                    continue
+                recomputed = []
+                drift = []
+                for ent in entries:
+                    rel_src = ent.get("data_source", "")
+                    exp_h = ent.get("sha256", "")
+                    if not rel_src:
+                        recomputed.append(ent)
+                        continue
+                    src_file = (spec_root / Path(rel_src)).resolve()
+                    if not src_file.exists():
+                        drift.append(f"panel[{ent.get('panel')}] missing {rel_src}")
+                        continue
+                    act_h = sha256_file(src_file)
+                    if act_h != exp_h:
+                        drift.append(f"panel[{ent.get('panel')}] {rel_src} changed ({exp_h[:10]}.. -> {act_h[:10]}..)")
+                    recomputed.append({**ent, "sha256": act_h})
+                comp_h = hashlib.sha256(
+                    _json.dumps(recomputed, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                ).hexdigest()
+                if drift or (rec_hash and comp_h != rec_hash):
+                    checks.append(Check(
+                        "FAIL", f"{fid} input verify",
+                        "; ".join(drift) if drift else f"composite input_sha256 mismatch ({rec_hash[:10]}.. vs {comp_h[:10]}..)",
+                        file=str(path), location=fid, rule="registry.input_verify",
+                    ))
+                else:
+                    checks.append(Check(
+                        "PASS", f"{fid} input verify", f"verified {len(entries)} panel input(s)",
+                        file=str(path), location=fid, rule="registry.input_verify",
+                    ))
+            elif rec_hash and (row.get("data_source") or "").strip():
+                rel_src = (row.get("data_source") or "").strip()
+                src_file = (spec_root / Path(rel_src)).resolve()
+                if not src_file.exists():
+                    checks.append(Check(
+                        "FAIL", f"{fid} input verify", f"missing source CSV: {rel_src}",
+                        file=str(path), location=fid, rule="registry.input_verify",
+                    ))
+                else:
+                    act_h = sha256_file(src_file)
+                    checks.append(Check(
+                        "PASS" if act_h == rec_hash else "FAIL",
+                        f"{fid} input verify",
+                        rel_src if act_h == rec_hash else f"{rel_src} changed ({rec_hash[:10]}.. -> {act_h[:10]}..)",
+                        file=str(path), location=fid, rule="registry.input_verify",
+                    ))
     return checks

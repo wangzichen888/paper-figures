@@ -14,6 +14,49 @@ def _trapz(y: np.ndarray, x: np.ndarray) -> float:
     return float(fn(y, x))
 
 
+def validate_roc_curve(name: str, fpr_raw: Any, tpr_raw: Any) -> tuple[np.ndarray, np.ndarray, float, bool]:
+    """Validate an ROC curve and return ``(fpr, tpr, auc, is_full_range)``.
+
+    Enforces finite values, ``[0, 1]`` bounds, length >= 2, and monotonic ROC order
+    (allowing descending threshold order by reversing once, and preserving legal
+    vertical segments with duplicate FPR). Never clips out-of-range values.
+    """
+    fpr = np.asarray(fpr_raw, dtype=float)
+    tpr = np.asarray(tpr_raw, dtype=float)
+    if fpr.ndim != 1 or tpr.ndim != 1 or fpr.shape != tpr.shape or len(fpr) < 2:
+        raise ValueError(f"ROC curve {name!r} requires 1D matching fpr/tpr arrays with len >= 2")
+    if not (np.all(np.isfinite(fpr)) and np.all(np.isfinite(tpr))):
+        raise ValueError(f"ROC curve {name!r} contains non-finite (NaN/inf) fpr or tpr values")
+    if np.any((fpr < 0.0) | (fpr > 1.0)):
+        raise ValueError(
+            f"ROC curve {name!r} has fpr outside [0, 1] (min={float(fpr.min()):g}, max={float(fpr.max()):g})"
+        )
+    if np.any((tpr < 0.0) | (tpr > 1.0)):
+        raise ValueError(
+            f"ROC curve {name!r} has tpr outside [0, 1] (min={float(tpr.min()):g}, max={float(tpr.max()):g})"
+        )
+
+    tol = 1e-12
+    # Accept descending-threshold order (high FPR -> low FPR) by reversing both arrays together
+    if fpr[0] > fpr[-1] and np.all(np.diff(fpr) <= tol) and np.all(np.diff(tpr) <= tol):
+        fpr = fpr[::-1].copy()
+        tpr = tpr[::-1].copy()
+
+    if np.any(np.diff(fpr) < -tol):
+        raise ValueError(f"ROC curve {name!r} has non-monotonic fpr order")
+    if np.any(np.diff(tpr) < -tol):
+        raise ValueError(f"ROC curve {name!r} has non-monotonic tpr order")
+
+    if float(fpr[-1] - fpr[0]) <= tol:
+        raise ValueError(
+            f"ROC curve {name!r} has zero FPR span [{float(fpr[0]):g}, {float(fpr[-1]):g}]"
+        )
+
+    auc = _trapz(tpr, fpr)
+    is_full = abs(float(fpr[0]) - 0.0) <= 1e-9 and abs(float(fpr[-1]) - 1.0) <= 1e-9
+    return fpr, tpr, auc, is_full
+
+
 def cdf_roc_plot(
     ax,
     curves: dict[str, Any],
@@ -55,13 +98,7 @@ def cdf_roc_plot(
     if mode_l == "roc":
         ax.plot([0, 1], [0, 1], color=ts["reference"], ls="--", lw=ts["lw_ref"], label="Random (AUC = 0.50)", zorder=1)
         for idx, (name, pair) in enumerate(curves.items()):
-            fpr = np.asarray(pair[0], dtype=float)
-            tpr = np.asarray(pair[1], dtype=float)
-            if fpr.shape != tpr.shape or len(fpr) < 2:
-                raise ValueError(f"ROC curve {name!r} requires matching fpr/tpr arrays (len >= 2)")
-            order = np.argsort(fpr)
-            fpr, tpr = fpr[order], tpr[order]
-            auc = _trapz(tpr, fpr)
+            fpr, tpr, auc, is_full = validate_roc_curve(str(name), pair[0], pair[1])
             is_hl = (highlight is not None and name == highlight)
             if highlight is not None and not is_hl:
                 col = non_hl_colors[nh_i % len(non_hl_colors)]
@@ -70,21 +107,28 @@ def cdf_roc_plot(
                 col = ts["accent"] if is_hl else ts["series"][idx % len(ts["series"])]
             ls = ts["linestyles"][idx % len(ts["linestyles"])]
             lw = ts["lw_main"] + 0.3 if is_hl else ts["lw_secondary"] + 0.1
-            ax.plot(fpr, tpr, color=col, ls=ls, lw=lw, label=f"{name} (AUC = {auc:.3f})", zorder=4 + idx)
+            auc_lbl = (
+                f"{name} (AUC = {auc:.3f})"
+                if is_full
+                else f"{name} (pAUC[{fpr[0]:.2f}–{fpr[-1]:.2f}] = {auc:.3f})"
+            )
+            ax.plot(fpr, tpr, color=col, ls=ls, lw=lw, label=auc_lbl, zorder=4 + idx)
             if show_youden and (is_hl or (highlight is None and idx == 0)):
                 j_idx = int(np.argmax(tpr - fpr))
                 ax.plot(fpr[j_idx], tpr[j_idx], marker="o", ms=lm["marker_highlight_ms"], color=col, mec="white", mew=0.9, zorder=6)
+                # Place Youden label inside the curve area when near the top so it does not cover the curve (P1-09)
+                y_high = float(tpr[j_idx]) > 0.78
                 ax.annotate(
                     f"Youden ({fpr[j_idx]:.2f}, {tpr[j_idx]:.2f})",
                     xy=(fpr[j_idx], tpr[j_idx]),
-                    xytext=(4, 12),
+                    xytext=(8, -14) if y_high else (6, 10),
                     textcoords="offset points",
                     ha="left",
-                    va="bottom",
+                    va="top" if y_high else "bottom",
                     fontsize=lm["note"],
                     color=col,
                     fontweight="bold",
-                    bbox=dict(facecolor="white", edgecolor="none", alpha=0.88, pad=0.14),
+                    bbox=dict(facecolor="white", edgecolor="none", alpha=0.90, pad=0.14),
                     zorder=7,
                 )
         ax.set_xlim(-0.02, 1.02)

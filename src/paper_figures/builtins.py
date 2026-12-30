@@ -8,6 +8,7 @@ from typing import Any, Callable
 import matplotlib.pyplot as plt
 import numpy as np
 
+from .contracts import read_csv_strict, read_matrix_csv_strict, validate_builtin_csv, validate_builtin_params
 from .layout import ci_note, footer_note, n_label
 from .recipes import (
     annotated_heatmap,
@@ -28,60 +29,18 @@ from .style import get_theme_spec, layout_metrics, new_figure, panel_label
 
 
 def _read_csv_rows(data_path: Path | None, spec_id: str, builder_name: str = "") -> list[dict[str, str]]:
-    if data_path is None or not data_path.exists():
-        raise SpecError(f"{spec_id}: builder '{builder_name}' requires a valid CSV data file")
-    with data_path.open(encoding="utf-8-sig", newline="") as handle:
-        rows = list(csv.DictReader(handle))
-    if not rows:
-        raise SpecError(f"{spec_id}: data file {data_path} has no rows")
-    return rows
+    try:
+        _, rows = read_csv_strict(data_path, spec_id, builder_name)
+        return rows
+    except ValueError as exc:
+        raise SpecError(str(exc)) from exc
 
 
 def _read_matrix_csv(data_path: Path | None, spec_id: str, *, require_square_match: bool = False):
-    if data_path is None or not data_path.exists():
-        raise SpecError(f"{spec_id}: matrix builder requires a valid CSV data file")
-    with data_path.open(encoding="utf-8-sig", newline="") as handle:
-        raw_rows = list(csv.reader(handle))
-    if len(raw_rows) < 2:
-        raise SpecError(f"{spec_id}: matrix CSV {data_path} needs a header row and at least one data row")
-
-    headers = [h.strip() for h in raw_rows[0]]
-    if len(headers) < 2:
-        raise ValueError(f"{spec_id}: matrix CSV must have a label column plus at least one value column")
-    col_labels = headers[1:]
-    if any(not c for c in col_labels):
-        raise ValueError(f"{spec_id}: matrix CSV contains blank column label(s): {col_labels!r}")
-    if len(set(col_labels)) != len(col_labels):
-        raise ValueError(f"{spec_id}: matrix CSV contains duplicate column label(s): {col_labels!r}")
-
-    row_labels: list[str] = []
-    raw_matrix: list[list[float]] = []
-    for line_no, raw_row in enumerate(raw_rows[1:], start=2):
-        if len(raw_row) != len(headers):
-            raise ValueError(
-                f"{spec_id}: matrix CSV row {line_no} has {len(raw_row)} column(s), expected {len(headers)}"
-            )
-        r_label = raw_row[0].strip()
-        if not r_label:
-            raise ValueError(f"{spec_id}: matrix CSV row {line_no} has blank row label")
-        row_labels.append(r_label)
-        raw_matrix.append([float(v) for v in raw_row[1:]])
-
-    if len(set(row_labels)) != len(row_labels):
-        raise ValueError(f"{spec_id}: matrix CSV contains duplicate row label(s): {row_labels!r}")
-
-    if require_square_match:
-        if set(row_labels) != set(col_labels):
-            missing_cols = sorted(set(row_labels) - set(col_labels))
-            extra_cols = sorted(set(col_labels) - set(row_labels))
-            raise ValueError(
-                f"{spec_id}: matrix row and column labels do not match "
-                f"(missing_cols={missing_cols}, extra_cols={extra_cols})"
-            )
-        col_index = {c: idx for idx, c in enumerate(col_labels)}
-        aligned = [[raw_matrix[ri][col_index[lbl]] for lbl in row_labels] for ri in range(len(row_labels))]
-        return row_labels, row_labels, np.asarray(aligned, dtype=float)
-    return row_labels, col_labels, np.asarray(raw_matrix, dtype=float)
+    try:
+        return read_matrix_csv_strict(data_path, spec_id, require_square_match=require_square_match)
+    except ValueError as exc:
+        raise SpecError(str(exc)) from exc
 
 
 def _eff_width(p: dict[str, Any]) -> float:
@@ -173,6 +132,8 @@ def _render_trend_on_ax(ax, p: dict[str, Any], data_path: Path | None, spec_id: 
         peak_label_fmt=str(p.get("peak_label_fmt", "Peak: {y:.2f} (x={x:g})")),
         show_sparse_markers=bool(p.get("show_sparse_markers", True)),
         discrete_xticks=bool(p.get("discrete_xticks", False)),
+        log_x=bool(p.get("log_x", False)),
+        log_y=bool(p.get("log_y", False)),
     )
     lm = layout_metrics(w_eff)
     ts = get_theme_spec()
@@ -201,6 +162,8 @@ def _render_multi_trend_on_ax(ax, p: dict[str, Any], data_path: Path | None, spe
         crossing_xy=crossing_xy,
         legend_loc=str(p.get("legend_loc", "upper left")),
         direct_labels=bool(p.get("direct_labels", False)),
+        log_x=bool(p.get("log_x", False)),
+        log_y=bool(p.get("log_y", False)),
     )
 
 
@@ -238,6 +201,7 @@ def _render_flow_on_ax(ax, p: dict[str, Any]):
 
 
 def _render_bar_grouped_on_ax(ax, p: dict[str, Any], data_path: Path | None, spec_id: str):
+    validate_builtin_csv("builtin:bar_grouped", data_path, p, spec_id)
     rows = _read_csv_rows(data_path, spec_id, "builtin:bar_grouped")
     keys = list(rows[0].keys())
     if {"category", "series", "value"}.issubset(keys):
@@ -277,10 +241,12 @@ def _render_bar_grouped_on_ax(ax, p: dict[str, Any], data_path: Path | None, spe
         legend_loc=str(p.get("legend_loc", "upper center")),
         legend_ncol=p.get("legend_ncol"),
         ylim=tuple(float(v) for v in p["ylim"]) if p.get("ylim") else None,
+        rotate_xticks=p.get("rotate_xticks"),
     )
 
 
 def _render_stacked_bar_on_ax(ax, p: dict[str, Any], data_path: Path | None, spec_id: str):
+    validate_builtin_csv("builtin:stacked_bar", data_path, p, spec_id)
     rows = _read_csv_rows(data_path, spec_id, "builtin:stacked_bar")
     keys = list(rows[0].keys())
     cat_col = keys[0]
@@ -295,6 +261,8 @@ def _render_stacked_bar_on_ax(ax, p: dict[str, Any], data_path: Path | None, spe
         subtitle=p.get("subtitle"),
         label_threshold=float(p.get("label_threshold", 7.0)),
         fmt=p.get("fmt"),
+        bar_width=float(p.get("bar_width", 0.62)),
+        rotate_xticks=p.get("rotate_xticks"),
     )
 
 
@@ -362,6 +330,7 @@ def _render_radar_on_ax(ax, p: dict[str, Any], data_path: Path | None, spec_id: 
 
 
 def _render_cdf_roc_on_ax(ax, p: dict[str, Any], data_path: Path | None, spec_id: str):
+    validate_builtin_csv("builtin:cdf_roc", data_path, p, spec_id)
     rows = _read_csv_rows(data_path, spec_id, "builtin:cdf_roc")
     keys = list(rows[0].keys())
     mode = str(p.get("mode", "roc")).lower()
@@ -557,15 +526,17 @@ def build_composite(spec: FigureSpec, data_path: Path | None = None, *, spec_pat
     fig = plt.figure(figsize=(w_eff / 25.4, h_mm / 25.4))
     gs = fig.add_gridspec(nrows, ncols)
 
+    panel_records: list[tuple[Any, str, str | None, int, int]] = []
     for pi, pdef in enumerate(panels):
         sub_b = str(pdef["builder"])
         sub_params = dict(pdef.get("params") or {})
         letter = str(pdef.get("label", f"({chr(97 + pi)})"))
         sub_title = pdef.get("title") or sub_params.get("title")
+        row_i, col_i = pi // ncols, pi % ncols
         if sub_b == "builtin:radar":
-            ax = fig.add_subplot(gs[pi // ncols, pi % ncols], projection="polar")
+            ax = fig.add_subplot(gs[row_i, col_i], projection="polar")
         else:
-            ax = fig.add_subplot(gs[pi // ncols, pi % ncols])
+            ax = fig.add_subplot(gs[row_i, col_i])
 
         if spec_path is not None:
             sub_data = resolve_composite_panel_data(pdef, spec_path, spec.id, pi)
@@ -602,21 +573,48 @@ def build_composite(spec: FigureSpec, data_path: Path | None = None, *, spec_pat
         else:
             raise SpecError(f"{spec.id}.panels[{pi}]: unsupported sub-builder {sub_b!r}")
 
-        panel_label(ax, letter, sub_title)
+        panel_records.append((ax, letter, sub_title, row_i, col_i))
+
+    # Smart margins for colorbars, top legends, and wrapped/rotated x-ticks (P1-01a/b/c)
+    has_right_cbar = any(getattr(ax, "_pf_has_colorbar", False) and col_i == ncols - 1 for ax, _, _, _, col_i in panel_records)
+    has_top_leg = any(getattr(ax, "_pf_top_legend", False) and row_i == 0 for ax, _, _, row_i, _ in panel_records)
+    has_bot_xtick = any(getattr(ax, "_pf_xtick_extra_bottom", False) and row_i == nrows - 1 for ax, _, _, row_i, _ in panel_records)
+    has_any_top_leg = any(getattr(ax, "_pf_top_legend", False) for ax, _, _, _, _ in panel_records)
+
+    default_right = 0.89 if has_right_cbar else 0.96
+    default_top = (0.83 if has_top_leg else 0.87) if p.get("title") else (0.85 if has_top_leg else 0.91)
+    default_bottom = 0.22 if has_bot_xtick else 0.10
+    default_hspace = 0.56 if (nrows > 1 and (has_any_top_leg or has_bot_xtick)) else 0.44
+
+    # Even if user passed right=0.96, nudge right margin slightly when a right-column colorbar would clip
+    eff_right = float(p.get("right", default_right))
+    if has_right_cbar and eff_right > 0.91:
+        eff_right = 0.90
+    eff_top = float(p.get("top", default_top))
+    if has_top_leg and eff_top > (0.84 if p.get("title") else 0.86):
+        eff_top = 0.83 if p.get("title") else 0.85
+    eff_bottom = float(p.get("bottom", default_bottom))
+    if has_bot_xtick and eff_bottom < 0.21:
+        eff_bottom = 0.22
+
+    fig.subplots_adjust(
+        left=float(p.get("left", 0.09)),
+        right=eff_right,
+        top=eff_top,
+        bottom=eff_bottom,
+        wspace=float(p.get("wspace", 0.36)),
+        hspace=float(p.get("hspace", default_hspace)),
+    )
+
+    for ax, letter, sub_title, row_i, col_i in panel_records:
+        slot_box = gs[row_i, col_i].get_position(fig)
+        panel_label(ax, letter, sub_title, slot_box=slot_box)
 
     if p.get("title"):
         ts = get_theme_spec()
         lm = layout_metrics(w_eff)
         fig.suptitle(str(p["title"]), fontsize=lm["title"] + 1.0, fontweight="bold", color=ts["ink"], y=0.985)
 
-    fig.subplots_adjust(
-        left=float(p.get("left", 0.09)),
-        right=float(p.get("right", 0.96)),
-        top=float(p.get("top", 0.87 if p.get("title") else 0.91)),
-        bottom=float(p.get("bottom", 0.10)),
-        wspace=float(p.get("wspace", 0.36)),
-        hspace=float(p.get("hspace", 0.44)),
-    )
     if p.get("note"):
         footer_note(fig, str(p["note"]), x=0.02, y=0.01)
     return fig

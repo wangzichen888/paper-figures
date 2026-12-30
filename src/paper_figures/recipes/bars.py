@@ -2,12 +2,102 @@
 from __future__ import annotations
 
 from typing import Any, Sequence
+import textwrap
+import warnings
 
 from matplotlib.colors import to_rgb
 import numpy as np
 
 from ..style import WIDTH_FULL_MM, get_theme_spec, layout_metrics, set_title_block
 from .annotations import add_significance_bracket
+
+
+def _char_display_units(text: str) -> float:
+    return sum(1.75 if ord(ch) > 0x2E7F else 1.0 for ch in text)
+
+
+def _wrap_single_label(label: str, max_units: float) -> str:
+    """Wrap a category label preserving manual newlines and units/thresholds."""
+    if "\n" in label:
+        return label
+    if _char_display_units(label) <= max_units:
+        return label
+    # Try whitespace/slash wrapping first (avoid breaking English words mid-word when spaces exist)
+    norm = label.replace("/", "/ ")
+    width_int = max(int(max_units), 6)
+    has_spaces = (" " in norm.strip())
+    wrapped = textwrap.wrap(
+        norm,
+        width=width_int,
+        break_long_words=not has_spaces,
+        break_on_hyphens=not has_spaces,
+    )
+    if len(wrapped) <= 4:
+        return "\n".join(line.replace("/ ", "/").strip() for line in wrapped)
+    # Fallback: limit to 3 lines cleanly without dropping text
+    chunks: list[str] = []
+    cur = ""
+    cur_u = 0.0
+    for ch in label:
+        cu = 1.75 if ord(ch) > 0x2E7F else 1.0
+        if cur and cur_u + cu > max_units and len(chunks) < 2:
+            chunks.append(cur.strip())
+            cur = ch
+            cur_u = cu
+        else:
+            cur += ch
+            cur_u += cu
+    if cur:
+        chunks.append(cur.strip())
+    return "\n".join(chunks)
+
+
+def _apply_smart_xticklabels(
+    ax,
+    categories: Sequence[str],
+    lm: dict[str, Any],
+    ts: dict[str, Any],
+    *,
+    rotate_xticks: bool | None = None,
+) -> None:
+    """Adapt x-tick labels to available slot width via wrapping and/or rotation (P1-01c)."""
+    n_cat = max(len(categories), 1)
+    fig_w_pt = (ax.figure.get_size_inches()[0] * 72.0) if ax.figure else (WIDTH_FULL_MM / 25.4 * 72.0)
+    # Estimate axes width fraction (for composites, subplots occupy ~0.38–0.42 of fig width)
+    try:
+        ax_w_pt = ax.get_position().width * fig_w_pt
+    except Exception:
+        ax_w_pt = fig_w_pt * 0.80
+    slot_pt = max(ax_w_pt / n_cat, 24.0)
+    fs = float(lm["tick"])
+    # Conservative average character width ~0.60 * fontsize in pt with inter-label margin
+    max_units = max((slot_pt * 0.78) / (fs * 0.60), 6.0)
+
+    raw_labels = [str(c) for c in categories]
+    max_raw = max((max((_char_display_units(ln) for ln in s.splitlines()), default=0.0) for s in raw_labels), default=0.0)
+
+    if rotate_xticks is True:
+        disp = raw_labels
+        ax.set_xticklabels(disp, fontsize=fs, color=ts["ink"], rotation=28, ha="right", rotation_mode="anchor")
+        ax._pf_xtick_extra_bottom = True
+        return
+
+    if max_raw <= max_units:
+        ax.set_xticklabels(raw_labels, fontsize=fs, color=ts["ink"])
+        return
+
+    wrapped = [_wrap_single_label(s, max_units) for s in raw_labels]
+    max_wrapped = max((max((_char_display_units(ln) for ln in s.splitlines()), default=0.0) for s in wrapped), default=0.0)
+    max_lines = max((len(s.splitlines()) for s in wrapped), default=1)
+
+    if max_wrapped <= max_units * 1.65 and max_lines <= 4 and rotate_xticks is not True:
+        eff_fs = max(fs - (0.5 if max_lines >= 3 else 0.0), 6.2)
+        ax.set_xticklabels(wrapped, fontsize=eff_fs, color=ts["ink"])
+        if max_lines >= 2:
+            ax._pf_xtick_extra_bottom = True
+    else:
+        ax.set_xticklabels(wrapped if max_lines <= 2 else raw_labels, fontsize=max(fs - 0.4, 6.2), color=ts["ink"], rotation=28, ha="right", rotation_mode="anchor")
+        ax._pf_xtick_extra_bottom = True
 
 
 def _text_on_color(hex_or_rgb: Any) -> str:
@@ -34,6 +124,7 @@ def grouped_bar_plot(
     legend_loc: str = "upper center",
     legend_ncol: int | None = None,
     ylim: tuple[float, float] | None = None,
+    rotate_xticks: bool | None = None,
 ):
     """Publication-grade grouped bar / ablation chart with error bars, highlight, and brackets."""
     if not categories:
@@ -59,8 +150,10 @@ def grouped_bar_plot(
     ax.spines["left"].set_color(ts["spine_color"])
     ax.spines["bottom"].set_color(ts["spine_color"])
 
-    all_tops: list[float] = []
+    all_tops: list[float] = [0.0]
     all_mins: list[float] = [0.0]
+
+    pending_labels: list[tuple[float, float, float, float, str, bool]] = []
 
     for idx, sname in enumerate(names):
         vals = np.asarray(series[sname], dtype=float)
@@ -94,6 +187,8 @@ def grouped_bar_plot(
             if isinstance(raw_e, tuple) and len(raw_e) == 2:
                 lo_e = np.asarray(raw_e[0], dtype=float)
                 hi_e = np.asarray(raw_e[1], dtype=float)
+                if np.any(lo_e < 0) or np.any(hi_e < 0) or not (np.all(np.isfinite(lo_e)) and np.all(np.isfinite(hi_e))):
+                    raise ValueError(f"asymmetric error values for {sname!r} must be finite and >= 0")
                 yerr = np.vstack([lo_e, hi_e])
                 pos_err = hi_e
                 neg_err = lo_e
@@ -118,16 +213,53 @@ def grouped_bar_plot(
         all_mins.extend((vals - neg_err).tolist())
 
         if show_values:
-            val_fs = max(lm["value"] - (0.7 if n_ser >= 4 else 0.3), 6.0)
-            for p_i, v_i, pe_i in zip(pos, vals, pos_err):
-                txt = value_fmt.format(v=v_i)
-                if horizontal:
-                    ax.text(
-                        v_i + pe_i + 0.015 * max(all_tops or [1.0]),
-                        p_i,
+            for p_i, v_i, pe_i, ne_i in zip(pos, vals, pos_err, neg_err):
+                pending_labels.append((float(p_i), float(v_i), float(pe_i), float(ne_i), value_fmt.format(v=v_i), is_hl))
+
+    v_max = max(all_tops) if all_tops else 0.0
+    v_min = min(all_mins) if all_mins else 0.0
+    all_zero = (v_max == 0.0 and v_min == 0.0)
+    v_span = 1.0 if all_zero else max(v_max - v_min, 1e-6)
+
+    if show_values:
+        val_fs = max(lm["value"] - (0.7 if n_ser >= 4 else 0.3), 6.0)
+        for p_i, v_i, pe_i, ne_i, txt, is_hl in pending_labels:
+            if horizontal:
+                if v_i < 0:
+                    ax.annotate(
                         txt,
+                        xy=(v_i - ne_i, p_i),
+                        xytext=(-3.0, 0),
+                        textcoords="offset points",
+                        va="center",
+                        ha="right",
+                        fontsize=val_fs,
+                        fontweight="bold" if is_hl else "normal",
+                        color=ts["accent"] if is_hl else ts["ink"],
+                        zorder=6,
+                    )
+                else:
+                    ax.annotate(
+                        txt,
+                        xy=(v_i + pe_i, p_i),
+                        xytext=(3.0, 0),
+                        textcoords="offset points",
                         va="center",
                         ha="left",
+                        fontsize=val_fs,
+                        fontweight="bold" if is_hl else "normal",
+                        color=ts["accent"] if is_hl else ts["ink"],
+                        zorder=6,
+                    )
+            else:
+                if v_i < 0:
+                    ax.annotate(
+                        txt,
+                        xy=(p_i, v_i - ne_i),
+                        xytext=(0, -2.5),
+                        textcoords="offset points",
+                        va="top",
+                        ha="center",
                         fontsize=val_fs,
                         fontweight="bold" if is_hl else "normal",
                         color=ts["accent"] if is_hl else ts["ink"],
@@ -147,29 +279,54 @@ def grouped_bar_plot(
                         zorder=6,
                     )
 
-    v_max = max(all_tops) if all_tops else 1.0
-    v_min = min(all_mins) if all_mins else 0.0
-    v_span = max(v_max - v_min, 1e-6)
-
     if horizontal:
         ax.set_yticks(x)
         ax.set_yticklabels(categories, fontsize=lm["tick"], color=ts["ink"])
         ax.invert_yaxis()
-        ax.set_xlim(v_min, v_max + (0.20 if show_values else 0.08) * v_span)
+        if ylim is not None:
+            if float(ylim[0]) > 0.0 or float(ylim[1]) < 0.0:
+                warnings.warn(
+                    f"grouped_bar_plot: explicit axis limits {ylim} exclude zero baseline (0.0); "
+                    "truncated bar axes can distort visual comparisons",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            ax.set_xlim(ylim)
+        elif all_zero:
+            ax.set_xlim(0.0, 1.0)
+        else:
+            pad_pos = 0.20 if show_values else 0.08
+            pad_neg = 0.22 if show_values else 0.10
+            x_lo = 0.0 if v_min >= 0.0 else v_min - pad_neg * v_span
+            x_hi = (0.06 * v_span if v_min < 0.0 else 1.0) if v_max <= 0.0 else v_max + pad_pos * v_span
+            ax.set_xlim(x_lo, x_hi)
+        if v_min < 0.0:
+            ax.axvline(0.0, color=ts["spine_color"], lw=0.9, zorder=2)
         ax.set_xlabel(xlabel or ylabel, fontsize=lm["label"], color=ts["ink"])
         if ylabel and xlabel:
             ax.set_ylabel(ylabel, fontsize=lm["label"], color=ts["ink"])
     else:
         ax.set_xticks(x)
-        ax.set_xticklabels(categories, fontsize=lm["tick"], color=ts["ink"])
+        _apply_smart_xticklabels(ax, categories, lm, ts, rotate_xticks=rotate_xticks)
         if ylim is not None:
+            if float(ylim[0]) > 0.0 or float(ylim[1]) < 0.0:
+                warnings.warn(
+                    f"grouped_bar_plot: explicit axis limits {ylim} exclude zero baseline (0.0); "
+                    "truncated bar axes can distort visual comparisons",
+                    UserWarning,
+                    stacklevel=2,
+                )
             ax.set_ylim(ylim)
+        elif all_zero:
+            ax.set_ylim(0.0, 1.0)
         else:
             pad_top = 0.24 if (significance_brackets or show_values) else 0.14
-            if v_min >= 0:
-                ax.set_ylim(0, v_max + pad_top * v_span)
-            else:
-                ax.set_ylim(v_min - 0.10 * v_span, v_max + pad_top * v_span)
+            pad_bot = 0.20 if show_values else 0.12
+            y_lo = 0.0 if v_min >= 0.0 else v_min - pad_bot * v_span
+            y_hi = (0.06 * v_span if v_min < 0.0 else 1.0) if v_max <= 0.0 else v_max + pad_top * v_span
+            ax.set_ylim(y_lo, y_hi)
+        if v_min < 0.0:
+            ax.axhline(0.0, color=ts["spine_color"], lw=0.9, zorder=2)
         ax.set_xlabel(xlabel, fontsize=lm["label"], color=ts["ink"])
         ax.set_ylabel(ylabel, fontsize=lm["label"], color=ts["ink"])
 
@@ -192,8 +349,18 @@ def grouped_bar_plot(
                 columnspacing=1.1,
                 handlelength=1.4,
             )
+            ax._pf_top_legend = True
         else:
-            ax.legend(loc=legend_loc, ncol=ncol, fontsize=lm["legend"], frameon=False)
+            ax.legend(
+                loc=legend_loc,
+                ncol=ncol,
+                fontsize=max(lm["legend"] - 0.5, 6.0),
+                frameon=False,
+                columnspacing=0.75,
+                handlelength=1.1,
+                handletextpad=0.35,
+                borderaxespad=0.35,
+            )
 
     if title:
         pad = 22 if (n_ser > 1 and legend_loc == "upper center") else 10
@@ -214,6 +381,7 @@ def stacked_bar_plot(
     label_threshold: float = 7.0,
     fmt: str | None = None,
     bar_width: float = 0.62,
+    rotate_xticks: bool | None = None,
 ):
     """Stacked absolute or 100%-normalized composition bar chart with adaptive inside labels."""
     if not categories or not components:
@@ -269,7 +437,7 @@ def stacked_bar_plot(
         bottom += vals
 
     ax.set_xticks(x)
-    ax.set_xticklabels(categories, fontsize=lm["tick"], color=ts["ink"])
+    _apply_smart_xticklabels(ax, categories, lm, ts, rotate_xticks=rotate_xticks)
     ax.set_ylim(0, 102.0 if normalize else float(bottom.max()) * 1.12)
     ax.set_xlabel(xlabel, fontsize=lm["label"], color=ts["ink"])
     ax.set_ylabel(eff_ylabel, fontsize=lm["label"], color=ts["ink"])
@@ -283,6 +451,7 @@ def stacked_bar_plot(
         columnspacing=1.1,
         handlelength=1.2,
     )
+    ax._pf_top_legend = True
     if title:
         set_title_block(ax, title, subtitle=subtitle, align="left", pad=22)
     return ax

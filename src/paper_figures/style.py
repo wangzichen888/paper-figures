@@ -856,16 +856,80 @@ def set_title_block(
         ax.set_title(title, loc=align, pad=pad, fontsize=lm["title"], fontweight="bold", color=ts["ink"])
 
 
-def check_text_overlaps(fig, min_overlap_px: float = 4.0) -> list[str]:
-    """Detect screen-space overlapping visible text artists across a rendered figure."""
+def check_layout_issues(
+    fig,
+    *,
+    min_overlap_pt: float = 2.5,
+    edge_tol_pt: float = 1.0,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Deterministic post-draw layout preflight measuring overlaps and canvas clipping (P1-02).
+
+    Returns ``(issues, verified)``. When a renderer cannot be obtained, ``verified`` is
+    ``False`` so callers never mistake an unverified figure for zero issues.
+    """
     try:
         fig.canvas.draw()
         renderer = fig.canvas.get_renderer()
     except Exception:
-        return []
+        return [], False
+    if renderer is None:
+        return [], False
 
-    boxes: list[tuple[str, Any]] = []
+    dpi = float(fig.dpi or 100.0)
+    px_per_pt = dpi / 72.0
+    min_ov_px = max(min_overlap_pt * px_per_pt, 2.0)
+    edge_tol_px = max(edge_tol_pt * px_per_pt, 1.0)
+    fig_w_px, fig_h_px = fig.get_size_inches() * dpi
+
+    # Map every text artist inside a Legend to its parent Legend so internal legend items
+    # are never falsely flagged as colliding with each other.
+    legend_text_owner: dict[int, Any] = {}
+    legend_boxes: list[tuple[str, Any, Any]] = []
+    for leg in fig.findobj(mpl.legend.Legend):
+        if not leg.get_visible():
+            continue
+        for t in leg.get_texts():
+            legend_text_owner[id(t)] = leg
+        if leg.get_title() is not None:
+            legend_text_owner[id(leg.get_title())] = leg
+        try:
+            lbb = leg.get_window_extent(renderer=renderer)
+            if lbb.width > 0 and lbb.height > 0:
+                legend_boxes.append(("legend", lbb, leg))
+        except Exception:
+            continue
+
+    # Collect hidden/off-range tick labels so axis('off') and out-of-view Matplotlib ticks
+    # are not falsely reported as clipping or overlapping.
+    skip_text_ids: set[int] = set()
+    for ax_i in fig.axes:
+        if not getattr(ax_i, "axison", True):
+            for t in list(ax_i.get_xticklabels()) + list(ax_i.get_yticklabels()):
+                skip_text_ids.add(id(t))
+            skip_text_ids.add(id(ax_i.xaxis.label))
+            skip_text_ids.add(id(ax_i.yaxis.label))
+            continue
+        xlo, xhi = sorted(ax_i.get_xlim())
+        ylo, yhi = sorted(ax_i.get_ylim())
+        xpad = max((xhi - xlo) * 1e-6, 1e-9)
+        ypad = max((yhi - ylo) * 1e-6, 1e-9)
+        for tick in ax_i.xaxis.get_major_ticks() + ax_i.xaxis.get_minor_ticks():
+            loc = tick.get_loc()
+            if not (xlo - xpad <= loc <= xhi + xpad):
+                skip_text_ids.add(id(tick.label1))
+                skip_text_ids.add(id(tick.label2))
+        for tick in ax_i.yaxis.get_major_ticks() + ax_i.yaxis.get_minor_ticks():
+            loc = tick.get_loc()
+            if not (ylo - ypad <= loc <= yhi + ypad):
+                skip_text_ids.add(id(tick.label1))
+                skip_text_ids.add(id(tick.label2))
+
+    issues: list[dict[str, Any]] = []
+    text_boxes: list[tuple[str, Any, Any, Any]] = []
+
     for txt in fig.findobj(mpl.text.Text):
+        if id(txt) in skip_text_ids:
+            continue
         try:
             if not txt.get_visible():
                 continue
@@ -875,20 +939,98 @@ def check_text_overlaps(fig, min_overlap_px: float = 4.0) -> list[str]:
             bb = txt.get_window_extent(renderer=renderer)
             if bb.width <= 0 or bb.height <= 0:
                 continue
-            boxes.append((raw.replace("\n", " ")[:28], bb))
         except Exception:
             continue
 
-    overlaps: list[str] = []
-    for i in range(len(boxes)):
-        t1, b1 = boxes[i]
-        for j in range(i + 1, len(boxes)):
-            t2, b2 = boxes[j]
+        label_short = raw.replace("\n", " ")[:32]
+        owner_leg = legend_text_owner.get(id(txt))
+        text_boxes.append((label_short, bb, txt, owner_leg))
+
+        # Edge clipping check against figure canvas
+        if bb.x0 < -edge_tol_px:
+            issues.append({
+                "kind": "clip_left",
+                "element": label_short,
+                "overflow_px": round(float(-bb.x0), 1),
+                "detail": f"{label_short!r} clips left canvas edge by {-bb.x0:.1f} px",
+            })
+        if bb.x1 > fig_w_px + edge_tol_px:
+            issues.append({
+                "kind": "clip_right",
+                "element": label_short,
+                "overflow_px": round(float(bb.x1 - fig_w_px), 1),
+                "detail": f"{label_short!r} clips right canvas edge by {bb.x1 - fig_w_px:.1f} px",
+            })
+        if bb.y0 < -edge_tol_px:
+            issues.append({
+                "kind": "clip_bottom",
+                "element": label_short,
+                "overflow_px": round(float(-bb.y0), 1),
+                "detail": f"{label_short!r} clips bottom canvas edge by {-bb.y0:.1f} px",
+            })
+        if bb.y1 > fig_h_px + edge_tol_px:
+            issues.append({
+                "kind": "clip_top",
+                "element": label_short,
+                "overflow_px": round(float(bb.y1 - fig_h_px), 1),
+                "detail": f"{label_short!r} clips top canvas edge by {bb.y1 - fig_h_px:.1f} px",
+            })
+
+    # Pairwise text-vs-text overlaps (skip texts inside the same Legend)
+    for i in range(len(text_boxes)):
+        t1, b1, _, leg1 = text_boxes[i]
+        for j in range(i + 1, len(text_boxes)):
+            t2, b2, _, leg2 = text_boxes[j]
+            if leg1 is not None and leg1 is leg2:
+                continue
             ox = min(b1.x1, b2.x1) - max(b1.x0, b2.x0)
             oy = min(b1.y1, b2.y1) - max(b1.y0, b2.y0)
-            if ox > min_overlap_px and oy > min_overlap_px:
-                overlaps.append(f"{t1!r} overlaps {t2!r} ({ox:.0f}x{oy:.0f}px)")
-    return overlaps
+            if ox > min_ov_px and oy > min_ov_px:
+                issues.append({
+                    "kind": "text_overlap",
+                    "element": f"{t1} <-> {t2}",
+                    "overlap_px": [round(float(ox), 1), round(float(oy), 1)],
+                    "detail": f"{t1!r} overlaps {t2!r} ({ox:.1f}x{oy:.1f} px)",
+                })
+
+    # Legend overall bbox vs canvas edges & external texts (ticks, titles, panel labels)
+    for _, lbb, leg in legend_boxes:
+        if lbb.x1 > fig_w_px + edge_tol_px:
+            issues.append({
+                "kind": "legend_clip_right",
+                "element": "legend",
+                "overflow_px": round(float(lbb.x1 - fig_w_px), 1),
+                "detail": f"legend clips right canvas edge by {lbb.x1 - fig_w_px:.1f} px",
+            })
+        if lbb.y1 > fig_h_px + edge_tol_px:
+            issues.append({
+                "kind": "legend_clip_top",
+                "element": "legend",
+                "overflow_px": round(float(lbb.y1 - fig_h_px), 1),
+                "detail": f"legend clips top canvas edge by {lbb.y1 - fig_h_px:.1f} px",
+            })
+        for t1, b1, _, owner_leg in text_boxes:
+            if owner_leg is leg:
+                continue
+            ox = min(lbb.x1, b1.x1) - max(lbb.x0, b1.x0)
+            oy = min(lbb.y1, b1.y1) - max(lbb.y0, b1.y0)
+            if ox > min_ov_px and oy > min_ov_px:
+                issues.append({
+                    "kind": "legend_overlap",
+                    "element": f"legend <-> {t1}",
+                    "overlap_px": [round(float(ox), 1), round(float(oy), 1)],
+                    "detail": f"legend overlaps {t1!r} ({ox:.1f}x{oy:.1f} px)",
+                })
+
+    return issues, True
+
+
+def check_text_overlaps(fig, min_overlap_px: float = 4.0) -> list[str]:
+    """Detect screen-space overlapping visible text artists across a rendered figure."""
+    dpi = float(fig.dpi or 100.0)
+    min_pt = min_overlap_px * 72.0 / dpi
+    issues, _ = check_layout_issues(fig, min_overlap_pt=min_pt)
+    return [it["detail"] for it in issues if it["kind"] in {"text_overlap", "legend_overlap"}]
 
 
 def preflight(
@@ -896,7 +1038,7 @@ def preflight(
     style: FigureStyle | None = None,
     min_font_pt: float = 6.0,
     max_panels: int = 4,
-    check_overlaps: bool = False,
+    check_overlaps: bool = True,
 ) -> list[str]:
     """Return human-readable warnings for a figure before saving."""
     style = style or current_style()
@@ -927,29 +1069,80 @@ def preflight(
             + " (configure font_cjk / font_latin / font_path)"
         )
     if check_overlaps:
-        for ov in check_text_overlaps(fig):
-            warnings_out.append(f"text overlap: {ov}")
+        layout_issues, verified = check_layout_issues(fig)
+        fig._pf_layout_audit = {"verified": verified, "issues": layout_issues}
+        if not verified:
+            warnings_out.append("layout preflight unverified (renderer unavailable)")
+        else:
+            for item in layout_issues[:10]:
+                warnings_out.append(f"layout {item['kind']}: {item['detail']}")
     return warnings_out
 
 
-def panel_label(ax, letter: str, title: str | None = None, size: float | None = None) -> None:
+def panel_label(
+    ax,
+    letter: str,
+    title: str | None = None,
+    size: float | None = None,
+    *,
+    slot_box: Any = None,
+) -> None:
+    """Place a collision-free panel label and optional title (P1-01a, P1-01b)."""
     ts = get_theme_spec()
-    fig_w = ax.figure.get_size_inches()[0] * 25.4 if ax.figure else WIDTH_FULL_MM
+    fig = ax.figure
+    fig_w = fig.get_size_inches()[0] * 25.4 if fig else WIDTH_FULL_MM
     lm = layout_metrics(fig_w)
-    fs = size if size is not None else lm["panel"]
-    ax.text(
-        0.0,
-        1.03,
-        letter,
-        transform=ax.transAxes,
-        va="bottom",
-        ha="left",
-        fontsize=fs,
-        fontweight="bold",
-        color=ts["ink"],
-    )
+    fs_panel = size if size is not None else lm["panel"]
+    has_top_leg = bool(getattr(ax, "_pf_top_legend", False))
+    pad_pt = 21.0 if has_top_leg else 8.0
+
+    # For narrow aspect='equal' panels inside a composite GridSpec slot, align header
+    # to the full slot width so `(b)` never collides with a centered title.
+    if slot_box is not None and fig is not None:
+        try:
+            fig.canvas.draw()
+        except Exception:
+            pass
+        ax_pos = ax.get_position()
+        if ax_pos.width < slot_box.width * 0.85:
+            fig_h_pt = fig.get_size_inches()[1] * 72.0
+            y_fig = min(max(ax_pos.y1, slot_box.y1) + (pad_pt / max(fig_h_pt, 1.0)), 0.96)
+            header_txt = f"{letter}  {title}" if title else letter
+            fig.text(
+                slot_box.x0,
+                y_fig,
+                header_txt,
+                ha="left",
+                va="bottom",
+                fontsize=lm["title"] if title else fs_panel,
+                fontweight="bold",
+                color=ts["ink"],
+            )
+            return
+
     if title:
-        ax.set_title(title, pad=8, fontsize=lm["title"], fontweight="bold", color=ts["ink"])
+        ax.set_title(
+            f"{letter}  {title}",
+            loc="left",
+            pad=pad_pt,
+            fontsize=lm["title"],
+            fontweight="bold",
+            color=ts["ink"],
+        )
+    else:
+        ax.annotate(
+            letter,
+            xy=(0.0, 1.0),
+            xycoords="axes fraction",
+            xytext=(0, pad_pt),
+            textcoords="offset points",
+            va="bottom",
+            ha="left",
+            fontsize=fs_panel,
+            fontweight="bold",
+            color=ts["ink"],
+            annotation_clip=False,
+        )
 
 
 def direct_label(ax, x, y, text: str, color: str | None = None, **kwargs: Any) -> None:

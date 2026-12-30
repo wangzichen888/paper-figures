@@ -9,6 +9,7 @@ from typing import Any
 import yaml
 
 from .checks import Check
+from .contracts import validate_builtin_csv, validate_builtin_params
 
 EVIDENCE_TYPES = frozenset({
     "comparison",
@@ -142,7 +143,8 @@ def from_dict(data: Any, file_label: str = "<spec>", index: int | None = None) -
     chart_type = _require_str(data, "chart_type", file_label, index)
     caption = _require_str(data, "caption", file_label, index)
 
-    raw_panels = data.get("panels", 1)
+    panels_explicit = "panels" in data and data["panels"] is not None
+    raw_panels = data.get("panels", 1) if panels_explicit else 1
     if isinstance(raw_panels, bool) or not isinstance(raw_panels, int) or raw_panels < 1:
         raise SpecError(f"{_ctx(file_label, index, 'panels')} must be a positive integer, got {raw_panels!r}")
 
@@ -233,11 +235,25 @@ def from_dict(data: Any, file_label: str = "<spec>", index: int | None = None) -
     if not isinstance(params, dict):
         raise SpecError(f"{_ctx(file_label, index, 'params')} must be a mapping")
 
-    # Shared built-in data requirement check (P1-02: static check & build agree)
+    # Shared built-in data requirement & parameter contract check (static check & build agree)
     validate_builtin_data_mode(builder, data_mode, data_val, file_label, index, fig_id)
 
     if builder == "builtin:composite":
-        _validate_composite_panels(params, file_label, index, fig_id)
+        comp_panels = _validate_composite_panels(params, file_label, index, fig_id)
+        if panels_explicit:
+            if raw_panels != len(comp_panels):
+                raise SpecError(
+                    f"{_ctx(file_label, index, 'panels')} (id={fig_id!r}): explicit panels={raw_panels} "
+                    f"does not match len(params.panels)={len(comp_panels)}"
+                )
+        else:
+            raw_panels = len(comp_panels)
+
+    if builder.startswith("builtin:"):
+        try:
+            validate_builtin_params(builder, params, f"{file_label}: {fig_id}")
+        except ValueError as exc:
+            raise SpecError(str(exc)) from exc
 
     # Stricter requirements for final figures
     if status == "final":
@@ -433,12 +449,25 @@ def check_spec_static(spec_path: str | Path) -> list[Check]:
         if spec.builder == "builtin:composite":
             panels = spec.params.get("panels", [])
             sub_ok = True
+            if spec.data:
+                try:
+                    resolve_data_path(spec, path)
+                except SpecError as exc:
+                    sub_ok = False
+                    checks.append(Check(
+                        "FAIL", f"{spec.id} data", str(exc),
+                        file=str(path), location=spec.id, rule="spec.data",
+                    ))
             for pi, panel in enumerate(panels):
                 try:
                     resolved_sub = resolve_composite_panel_data(panel, path, spec.id, pi)
-                    if resolved_sub is None and "none" not in BUILTIN_DATA_REQUIREMENTS[str(panel.get("builder", ""))]:
+                    sub_b = str(panel.get("builder", ""))
+                    if resolved_sub is None and "none" not in BUILTIN_DATA_REQUIREMENTS[sub_b]:
                         raise SpecError(f"{spec.id}.panels[{pi}]: missing required 'data' file")
-                except SpecError as exc:
+                    if resolved_sub is not None:
+                        sub_params = dict(panel.get("params") or {})
+                        validate_builtin_csv(sub_b, resolved_sub, sub_params, f"{spec.id}.panels[{pi}]")
+                except (SpecError, ValueError) as exc:
                     sub_ok = False
                     checks.append(Check(
                         "FAIL", f"{spec.id} panel[{pi}] data", str(exc),
@@ -452,11 +481,13 @@ def check_spec_static(spec_path: str | Path) -> list[Check]:
         elif spec.data_mode == "file":
             try:
                 resolved = resolve_data_path(spec, path)
+                if spec.builder.startswith("builtin:") and resolved is not None:
+                    validate_builtin_csv(spec.builder, resolved, spec.params, spec.id)
                 checks.append(Check(
                     "PASS", f"{spec.id} data", str(resolved.name) if resolved else "none",
                     file=str(path), location=spec.id, rule="spec.data",
                 ))
-            except SpecError as exc:
+            except (SpecError, ValueError) as exc:
                 checks.append(Check(
                     "FAIL", f"{spec.id} data", str(exc),
                     file=str(path), location=spec.id, rule="spec.data",

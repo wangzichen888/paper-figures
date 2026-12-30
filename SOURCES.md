@@ -3,8 +3,8 @@
 ## 1. Repository License Status
 - **Own source code (`src/paper_figures/`, `tests/`, `docs/`, `skills/paper-figures/`)**:
   Licensed under the **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** — see [LICENSE](LICENSE).
-- Choosing `AGPL-3.0-or-later` aligns directly with the upstream `AGPL-3.0` option of our `pymupdf` PDF inspection dependency.
-- **Note for downstream commercial/closed-source use**: if you cannot comply with AGPL-3.0 terms, obtain a commercial license from Artifex for `pymupdf` or replace the PDF inspection backend.
+- **Independent dependency license**: `pymupdf` is a separate third-party package dual-licensed under AGPL-3.0 or a commercial license from Artifex.
+- **Important distinction**: `paper-figures` itself is licensed under `AGPL-3.0-or-later` by its authors. Replacing `pymupdf` or obtaining a commercial `pymupdf` license from Artifex does **not** relicense `paper-figures` itself.
 
 ## 2. Provenance of Included Files
 | Path | Origin | Notes |

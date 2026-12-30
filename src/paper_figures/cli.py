@@ -102,10 +102,6 @@ def _cmd_check(args: argparse.Namespace) -> int:
             target_width_mm=args.target_width_mm,
         )
         checks.extend(d_checks)
-        if args.report:
-            rp = write_qa_report(args.report, args.dir, checks, file_summary)
-            if not args.json:
-                print(f"wrote QA report: {rp}\n")
 
     if args.spec:
         checks.extend(_safe_run(str(args.spec), "spec.error", lambda: check_spec_static(args.spec)))
@@ -142,8 +138,17 @@ def _cmd_check(args: argparse.Namespace) -> int:
 
     if args.registry:
         checks.extend(
-            _safe_run(str(args.registry), "registry.error", lambda: check_registry(args.registry))
+            _safe_run(
+                str(args.registry),
+                "registry.error",
+                lambda: check_registry(args.registry, spec_path=args.spec),
+            )
         )
+
+    if args.report:
+        rp = write_qa_report(args.report, args.dir, checks, file_summary)
+        if not args.json:
+            print(f"wrote QA report: {rp}\n")
 
     if args.json:
         print(json.dumps([c.as_dict() for c in checks], ensure_ascii=False, indent=2))

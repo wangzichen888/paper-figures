@@ -10,22 +10,46 @@ from .annotations import nudge_y_positions
 
 
 def _pareto_frontier(xs: np.ndarray, ys: np.ndarray, mode: str) -> list[int]:
-    """Return indices lying on the Pareto frontier sorted by increasing x."""
+    """Return order-invariant non-dominated Pareto frontier indices sorted by increasing x.
+
+    A point j dominates i iff j is at least as good as i on both objectives and strictly
+    better on at least one. Exact duplicate non-dominated coordinates are all retained
+    in deterministic coordinate order.
+    """
     if mode not in {"min_x_max_y", "max_x_max_y", "min_x_min_y", "max_x_min_y"}:
         raise ValueError(f"unsupported pareto mode {mode!r}")
     min_x = mode.startswith("min_x")
     max_y = mode.endswith("max_y")
 
-    order = np.argsort(xs if min_x else -xs)
+    n = len(xs)
+    if n == 0:
+        return []
+
+    ux = -xs if min_x else xs
+    uy = ys if max_y else -ys
+
+    # Sort descending by (ux, uy) so equal-ux ties always visit the best uy first
+    order = sorted(range(n), key=lambda i: (-float(ux[i]), -float(uy[i]), i))
     frontier: list[int] = []
-    best_y = -np.inf if max_y else np.inf
-    for idx in order:
-        yi = float(ys[idx])
-        better = (yi > best_y) if max_y else (yi < best_y)
-        if better:
-            frontier.append(int(idx))
-            best_y = yi
-    frontier.sort(key=lambda i: float(xs[i]))
+    best_uy_prev_ux = -np.inf
+    pos = 0
+    while pos < n:
+        cur_ux = float(ux[order[pos]])
+        group_end = pos + 1
+        while group_end < n and float(ux[order[group_end]]) == cur_ux:
+            group_end += 1
+        group_max_uy = float(uy[order[pos]])
+        if group_max_uy > best_uy_prev_ux:
+            for k in range(pos, group_end):
+                idx = order[k]
+                if float(uy[idx]) == group_max_uy:
+                    frontier.append(int(idx))
+                else:
+                    break
+            best_uy_prev_ux = group_max_uy
+        pos = group_end
+
+    frontier.sort(key=lambda i: (float(xs[i]), float(ys[i]), i))
     return frontier
 
 
@@ -89,39 +113,65 @@ def scatter_regression_plot(
         )
 
     # Pure NumPy OLS regression + 95% confidence band (normal z=1.96 approx, explicitly labeled)
-    if regression and len(xa) >= 3 and np.std(xa) > 0:
-        slope, intercept = np.polyfit(xa, ya, 1)
-        x_line = np.linspace(float(xa.min()), float(xa.max()), 120)
-        y_line = slope * x_line + intercept
-        y_hat = slope * xa + intercept
-        resid = ya - y_hat
-        ss_res = float(np.sum(resid ** 2))
-        ss_tot = float(np.sum((ya - np.mean(ya)) ** 2))
-        r2 = 1.0 - ss_res / ss_tot if ss_tot > 0 else 1.0
-        r_corr = float(np.corrcoef(xa, ya)[0, 1])
-
-        ax.plot(x_line, y_line, color=ts["accent"], lw=ts["lw_main"], ls="-", zorder=3, label="OLS fit")
+    if regression:
         n = len(xa)
-        s_xx = float(np.sum((xa - np.mean(xa)) ** 2))
-        if n > 2 and s_xx > 0:
-            se_fit = np.sqrt(ss_res / (n - 2)) * np.sqrt(1.0 / n + ((x_line - np.mean(xa)) ** 2) / s_xx)
-            z_95 = 1.96
-            ax.fill_between(
-                x_line, y_line - z_95 * se_fit, y_line + z_95 * se_fit,
-                color=ts["accent"], alpha=0.14, lw=0, zorder=2,
-            )
-        if show_stats:
-            ax.text(
-                0.03, 0.96,
-                f"$R^2$ = {r2:.2f}  |  $r$ = {r_corr:.2f}  |  n = {n}\n"
-                f"y = {slope:.2f}x + {intercept:.2f} (approx. 95% CI)",
-                transform=ax.transAxes,
-                ha="left", va="top",
-                fontsize=lm["note"],
-                color=ts["ink"],
-                bbox=dict(boxstyle="round,pad=0.32", facecolor="white", edgecolor=ts["grid"], alpha=0.92, lw=0.7),
-                zorder=7,
-            )
+        x_mean = float(np.mean(xa))
+        y_mean = float(np.mean(ya))
+        s_xx = float(np.sum((xa - x_mean) ** 2))
+        s_yy = float(np.sum((ya - y_mean) ** 2))
+        if s_xx <= 0.0:
+            if show_stats:
+                ax.text(
+                    0.03, 0.96,
+                    f"OLS unavailable (constant x)  |  n = {n}",
+                    transform=ax.transAxes,
+                    ha="left", va="top",
+                    fontsize=lm["note"],
+                    color=ts["ink"],
+                    bbox=dict(boxstyle="round,pad=0.32", facecolor="white", edgecolor=ts["grid"], alpha=0.92, lw=0.7),
+                    zorder=7,
+                )
+        else:
+            slope, intercept = np.polyfit(xa, ya, 1)
+            x_line = np.linspace(float(xa.min()), float(xa.max()), 120)
+            y_line = slope * x_line + intercept
+            y_hat = slope * xa + intercept
+            resid = ya - y_hat
+            ss_res = float(np.sum(resid ** 2))
+
+            ax.plot(x_line, y_line, color=ts["accent"], lw=ts["lw_main"], ls="-", zorder=3, label="OLS fit")
+            if n > 2 and ss_res > 0.0:
+                se_fit = np.sqrt(ss_res / (n - 2)) * np.sqrt(1.0 / n + ((x_line - x_mean) ** 2) / s_xx)
+                z_95 = 1.96
+                ax.fill_between(
+                    x_line, y_line - z_95 * se_fit, y_line + z_95 * se_fit,
+                    color=ts["accent"], alpha=0.14, lw=0, zorder=2,
+                )
+            if show_stats:
+                if s_yy <= 0.0:
+                    stats_txt = (
+                        f"$R^2$: N/A (constant y)  |  $r$: N/A  |  n = {n}\n"
+                        f"y = {slope:.2f}x + {intercept:.2f}"
+                    )
+                else:
+                    r2 = max(0.0, min(1.0, 1.0 - ss_res / s_yy))
+                    cov_xy = float(np.sum((xa - x_mean) * (ya - y_mean)))
+                    r_corr = max(-1.0, min(1.0, cov_xy / float(np.sqrt(s_xx * s_yy))))
+                    ci_tag = " (approx. 95% CI)" if n > 2 else " (no CI: n = 2)"
+                    stats_txt = (
+                        f"$R^2$ = {r2:.2f}  |  $r$ = {r_corr:.2f}  |  n = {n}\n"
+                        f"y = {slope:.2f}x + {intercept:.2f}{ci_tag}"
+                    )
+                ax.text(
+                    0.03, 0.96,
+                    stats_txt,
+                    transform=ax.transAxes,
+                    ha="left", va="top",
+                    fontsize=lm["note"],
+                    color=ts["ink"],
+                    bbox=dict(boxstyle="round,pad=0.32", facecolor="white", edgecolor=ts["grid"], alpha=0.92, lw=0.7),
+                    zorder=7,
+                )
 
     # Optional Pareto frontier
     if pareto is not None:
@@ -141,27 +191,60 @@ def scatter_regression_plot(
     ax.set_xlim(x_lo - 0.10 * xspan, x_hi + (0.24 if labels else 0.12) * xspan)
     ax.set_ylim(y_lo - 0.14 * yspan, y_hi + (0.20 if (regression and show_stats) else 0.15) * yspan)
 
-    # Non-overlapping point labels
+    # Non-overlapping point labels with rendered-width right-edge flip (P1-01e)
     if labels is not None:
         lbl_list = [str(l) for l in labels]
         if len(lbl_list) != len(xa):
             raise ValueError("labels length must match x")
         nudged_y = nudge_y_positions(ya, min_gap=0.075 * yspan, lo=y_lo - 0.04 * yspan, hi=y_hi + 0.06 * yspan)
+
+        renderer = None
+        ax_bb = None
+        try:
+            ax.figure.canvas.draw()
+            renderer = ax.figure.canvas.get_renderer()
+            ax_bb = ax.get_window_extent(renderer=renderer)
+        except Exception:
+            renderer = None
+
+        x_lim_lo, x_lim_hi = ax.get_xlim()
         for xi, yi, ny, lbl in zip(xa, ya, nudged_y, lbl_list):
             if not lbl:
                 continue
             is_hl = (highlight_label is not None and lbl == highlight_label)
-            tx = xi + 0.025 * xspan
-            if abs(ny - yi) > 0.02 * yspan:
-                ax.plot([xi + 0.008 * xspan, tx - 0.005 * xspan], [yi, ny], color=ts["muted"], lw=0.6, alpha=0.75, zorder=5)
-            ax.text(
-                tx, ny, lbl,
-                fontsize=lm["note"] if not is_hl else lm["value"],
+            fs_lbl = lm["note"] if not is_hl else lm["value"]
+            tx_right = float(xi) + 0.025 * xspan
+            t_obj = ax.text(
+                tx_right, ny, lbl,
+                fontsize=fs_lbl,
                 fontweight="bold" if is_hl else "normal",
                 color=ts["accent"] if is_hl else ts["ink"],
                 va="center", ha="left", zorder=7,
                 bbox=dict(facecolor="white", edgecolor="none", alpha=0.84, pad=0.14),
             )
+            flip_left = False
+            if renderer is not None and ax_bb is not None:
+                try:
+                    t_bb = t_obj.get_window_extent(renderer=renderer)
+                    if t_bb.x1 > ax_bb.x1 - 2.0:
+                        flip_left = True
+                except Exception:
+                    flip_left = False
+            else:
+                # Fallback estimate when no renderer is attached
+                est_w = len(lbl) * 0.022 * xspan
+                if tx_right + est_w > x_lim_hi:
+                    flip_left = True
+
+            if flip_left:
+                tx_left = float(xi) - 0.025 * xspan
+                t_obj.set_position((tx_left, ny))
+                t_obj.set_ha("right")
+                if abs(ny - yi) > 0.02 * yspan:
+                    ax.plot([xi - 0.008 * xspan, tx_left + 0.005 * xspan], [yi, ny], color=ts["muted"], lw=0.6, alpha=0.75, zorder=5)
+            else:
+                if abs(ny - yi) > 0.02 * yspan:
+                    ax.plot([xi + 0.008 * xspan, tx_right - 0.005 * xspan], [yi, ny], color=ts["muted"], lw=0.6, alpha=0.75, zorder=5)
 
     ax.set_xlabel(xlabel, fontsize=lm["label"], color=ts["ink"])
     ax.set_ylabel(ylabel, fontsize=lm["label"], color=ts["ink"])

@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Sequence
 
 import matplotlib.pyplot as plt
-from matplotlib.colors import TwoSlopeNorm
+from matplotlib.colors import Normalize, TwoSlopeNorm
 import numpy as np
 
 from ..style import WIDTH_FULL_MM, get_theme_spec, layout_metrics, set_title_block
@@ -55,28 +55,44 @@ def annotated_heatmap(
         raise ValueError("heatmap contains no finite values")
 
     eff_cmap_name = cmap or ("RdBu_r" if diverging else ts["cmap"])
-    cm = plt.get_cmap(eff_cmap_name).copy()
-    cm.set_bad(color="white")
+    cm = plt.get_cmap(eff_cmap_name).with_extremes(bad="white")
 
     if diverging:
         lo = float(np.min(finite_vals)) if vmin is None else float(vmin)
         hi = float(np.max(finite_vals)) if vmax is None else float(vmax)
         span = max(abs(lo - center), abs(hi - center), 1e-6)
         norm = TwoSlopeNorm(vmin=center - span, vcenter=center, vmax=center + span)
-        im = ax.imshow(plot_mat, cmap=cm, norm=norm, aspect="equal", interpolation="nearest")
     else:
         lo = float(np.min(finite_vals)) if vmin is None else float(vmin)
         hi = float(np.max(finite_vals)) if vmax is None else float(vmax)
         if lo == hi:
             hi = lo + 1.0
-        im = ax.imshow(plot_mat, cmap=cm, vmin=lo, vmax=hi, aspect="equal", interpolation="nearest")
-        norm = im.norm
+        norm = Normalize(vmin=lo, vmax=hi)
 
-    # White cell dividers for crisp matrix structure
-    ax.set_xticks(np.arange(nc + 1) - 0.5, minor=True)
-    ax.set_yticks(np.arange(nr + 1) - 0.5, minor=True)
-    ax.grid(which="minor", color="white", linestyle="-", linewidth=1.35)
-    ax.tick_params(which="minor", bottom=False, left=False)
+    # P1-06: Render small/medium matrices as crisp vector cells (pcolormesh) instead of low-DPI raster imshow
+    if nr * nc <= 400:
+        x_edges = np.arange(nc + 1, dtype=float) - 0.5
+        y_edges = np.arange(nr + 1, dtype=float) - 0.5
+        im = ax.pcolormesh(
+            x_edges,
+            y_edges,
+            plot_mat,
+            cmap=cm,
+            norm=norm,
+            edgecolors="white",
+            linewidth=1.35,
+            shading="flat",
+        )
+        ax.set_xlim(-0.5, nc - 0.5)
+        ax.set_ylim(nr - 0.5, -0.5)
+        ax.set_aspect("equal")
+    else:
+        im = ax.imshow(plot_mat, cmap=cm, norm=norm, aspect="equal", interpolation="nearest")
+        ax.set_xticks(np.arange(nc + 1) - 0.5, minor=True)
+        ax.set_yticks(np.arange(nr + 1) - 0.5, minor=True)
+        ax.grid(which="minor", color="white", linestyle="-", linewidth=1.35)
+        ax.tick_params(which="minor", bottom=False, left=False)
+
     for sp in ax.spines.values():
         sp.set_visible(True)
         sp.set_color(ts["grid"])
@@ -101,10 +117,11 @@ def annotated_heatmap(
     ax.set_xticks(np.arange(nc))
     ax.set_xticklabels(
         col_labels,
-        fontsize=lm["tick"],
+        fontsize=max(lm["tick"] - 0.5, 6.0) if rotate_xticks else lm["tick"],
         color=ts["ink"],
-        rotation=30 if rotate_xticks else 0,
+        rotation=42 if rotate_xticks else 0,
         ha="right" if rotate_xticks else "center",
+        rotation_mode="anchor" if rotate_xticks else "default",
     )
     ax.set_yticks(np.arange(nr))
     ax.set_yticklabels(row_labels, fontsize=lm["tick"], color=ts["ink"])
@@ -113,12 +130,16 @@ def annotated_heatmap(
     ax.set_ylabel(ylabel, fontsize=lm["label"], color=ts["ink"])
 
     if colorbar:
-        cbar = ax.figure.colorbar(im, ax=ax, fraction=0.042, pad=0.03)
+        cbar = ax.figure.colorbar(im, ax=ax, fraction=0.044, pad=0.025)
+        if getattr(cbar, "solids", None) is not None:
+            cbar.solids.set_rasterized(False)
+            cbar.solids.set_edgecolor("face")
         cbar.ax.tick_params(labelsize=max(lm["tick"] - 0.4, 6.0), colors=ts["axis"], width=0.5, length=2.0)
         cbar.outline.set_edgecolor(ts["grid"])
         cbar.outline.set_linewidth(0.7)
         if colorbar_label:
-            cbar.set_label(colorbar_label, fontsize=lm["note"], color=ts["ink"])
+            cbar.set_label(colorbar_label, fontsize=lm["note"], color=ts["ink"], labelpad=3)
+        ax._pf_has_colorbar = True
 
     if title:
         set_title_block(ax, title, subtitle=subtitle, align="left", pad=10)

@@ -14,9 +14,10 @@ description: >-
 Use this skill for **evidence-driven academic and competition paper figures** backed by the installed `paper-figures` CLI.
 
 ## Prerequisites & Resource Resolution
-- `paper-figures` CLI installed in the active environment (`paper-figures --help`), e.g. from the wheel or source package.
+- `paper-figures` CLI (`>= 0.3.1`) installed in the active environment (`paper-figures --help`), e.g. from the wheel or source package.
 - Optional DOCX checks require `pip install "paper-figures[docx]"`.
 - **Resource anchor**: Let `<SKILL_DIR>` be the directory containing this `SKILL.md` file (e.g. `./paper-figures` when copied standalone, or `./skills/paper-figures` inside the source repository). Resolve `references/*` and `assets/*` strictly relative to `<SKILL_DIR>`, never by assuming a parent repository path.
+- **Boundary reminder**: CLI checks verify file structure, schema, hashes, fonts, DPI, and build-time Matplotlib layout geometry — they do **not** verify scientific truth, data provenance outside CSV files, or caption-to-text numeric agreement. DOCX checks verify caption/reference structure only and do not inspect embedded images or rendered page numbers.
 
 ## Three Operating Routes
 
@@ -54,15 +55,16 @@ Choose exactly ONE route based on the user's request — never mix read-only rev
 ### Route 3: Read-Only QA Audit (Zero Execution, Zero Writes)
 - **When**: User asks to review/audit a `figures.yaml` manifest, existing figure files (PDF/PNG/SVG), a registry CSV, or a manuscript PDF/DOCX.
 - **Strict Rules**:
-  - **NEVER** execute any builder script or modify source files.
-  - Run ONLY `paper-figures check`:
+  - **NEVER** execute any builder script, modify source files, or write report files during a read-only audit.
+  - Run ONLY read-only `paper-figures check` (without `--report`):
     ```bash
-    paper-figures check --spec path/to/figures.yaml --json
-    paper-figures check --dir build/out --report build/out/qa_report.md --strict
+    paper-figures check --spec path/to/figures.yaml --strict --json
+    paper-figures check --dir build/out --strict --json
     paper-figures check --figure fig.pdf --figure fig.png --registry figure_registry.csv --strict --json
     paper-figures check --paper manuscript.pdf --docx manuscript.docx --strict --json
     ```
-  - Report `PASS`, `WARN`, `FAIL`, and `UNKNOWN` items verbatim, explicitly noting what automated checks did **not** verify (e.g. scientific validity, two-column reading order when uncertain, grayscale distinction).
+  - **Optional write-authorized report export**: Only when the user explicitly asks to write a Markdown QA report file, add `--report path/to/qa_report.md`.
+  - Report `PASS`, `WARN`, `FAIL`, and `UNKNOWN` items verbatim, explicitly noting what automated checks did **not** verify (e.g. scientific validity, numeric accuracy, two-column reading order when uncertain, per-series grayscale distinction).
 
 ## Quick Reproducible Demo
 Bundled synthetic demo manifest (`<SKILL_DIR>/assets/demo/figures.yaml`, which explicitly declares `outputs: [pdf, png, svg]`):

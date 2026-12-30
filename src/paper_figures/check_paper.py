@@ -295,6 +295,8 @@ def _check_paper_pdf_impl(
     all_captions: list[tuple[Label, str, int, int | None, str]] = []
     all_refs: list[tuple[Label, int, int | None, str]] = []
     unembedded_pages: list[str] = []
+    type3_pages: list[str] = []
+    unknown_font_pages: list[str] = []
     replacement_pages: list[str] = []
     low_dpi_imgs: list[dict[str, Any]] = []
     low_font_spans: list[tuple[int, float, str]] = []
@@ -335,10 +337,15 @@ def _check_paper_pdf_impl(
                 all_refs.append((ref, offset + ref.start, pno, loc))
             offset += len(text) + 1
 
-            for f in unembedded_fonts(page):
-                unembedded_pages.append(f"p{pno}:{f['basefont']}")
-            for f in replacement_fonts(page):
-                replacement_pages.append(f"p{pno}:{f['basefont']}")
+            for f in font_report(page):
+                if f.get("embed_status") == "type3_charprocs":
+                    type3_pages.append(f"p{pno}:{f['basefont'] or f['name']}")
+                elif f.get("embed_status") == "unknown":
+                    unknown_font_pages.append(f"p{pno}:{f['basefont'] or f['name']}")
+                elif not f["embedded"]:
+                    unembedded_pages.append(f"p{pno}:{f['basefont'] or f['name']}")
+                if f["replacement"]:
+                    replacement_pages.append(f"p{pno}:{f['basefont'] or f['name']}")
 
             for img_info in page_imgs:
                 eff_min = min(img_info["effective_dpi_x"], img_info["effective_dpi_y"])
@@ -394,6 +401,25 @@ def _check_paper_pdf_impl(
         location=_fmt_locs([item.split(":", 1)[0] for item in unembedded_pages]),
         rule="paper.pdf.fonts_embedded",
     ))
+    if type3_pages:
+        checks.append(Check(
+            "WARN",
+            "pdf type3 fonts",
+            f"Type 3 font(s) with embedded CharProcs glyph streams (not external unembedded fonts, but may rasterize poorly): {type3_pages[:6]}",
+            file=str(p),
+            location=_fmt_locs([item.split(":", 1)[0] for item in type3_pages]),
+            rule="paper.pdf.type3_fonts",
+        ))
+    if unknown_font_pages:
+        checks.append(Check(
+            "UNKNOWN",
+            "pdf font embed status",
+            f"could not verify embedding for font(s): {unknown_font_pages[:6]}",
+            file=str(p),
+            location=_fmt_locs([item.split(":", 1)[0] for item in unknown_font_pages]),
+            rule="paper.pdf.fonts_unknown",
+            coverage="unverified",
+        ))
     if replacement_pages:
         checks.append(Check(
             "FAIL",
@@ -557,6 +583,13 @@ def _check_paper_docx_impl(
         min_caption_chars=min_caption_chars,
         allow_same_page=allow_same_page,
     )
+    checks.append(Check(
+        "PASS",
+        "docx check scope",
+        "structural caption/reference QA only (does not verify numeric agreement, embedded image files, or rendered page numbers)",
+        file=str(p),
+        rule="paper.docx.scope",
+    ))
     return checks, cap_keys, ref_keys, True
 
 
